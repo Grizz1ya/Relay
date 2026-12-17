@@ -47,7 +47,7 @@ function stamp(a){
  const id=String(a.model).toLowerCase();
  return id.includes('deepseek')?'deep':id.includes('kimi')?'kimi':'layers'
 }
-const modelTitle=a=>banks[a.provider]?.find(([id])=>id===a.model)?.[1]||a.model||'Модель неизвестна';
+const modelTitle=a=>a.modelName||banks[a.provider]?.find(([id])=>id===a.model)?.[1]||a.model||'Модель неизвестна';
 const agent=(name='Kimi',role='Собеседник',provider='nano',n=0)=>({id:uid(),name,role,provider,model:banks[provider][n][0],prompt:'',preset:''});
 function fresh(projectId=''){
  return {id:uid(),title:'Новый чат',projectId,presets:[],msgs:[],log:[],agents:[],draft:'',choice:{...newChatChoice},access:'read'}
@@ -140,7 +140,7 @@ function migrate(c,hasRoster){
  return {...fresh(),id:c.id,title:c.title,log:c.log||[],agents:[k,d,g],choice:{kind:'agent',id:c.mode==='deep'?d.id:k.id},
    msgs:c.msgs.map(m=>map[m.a]?{...m,...snapshot(map[m.a])}:m)};
 }
-const snapshot=a=>({a:a.id,name:a.name,provider:a.provider,model:a.model});
+const snapshot=a=>({a:a.id,name:a.name,provider:a.provider,model:a.model,modelName:modelTitle(a)});
 let chats=[],cfg={key:false,auth:'',cli:false},chat=fresh(),billing={},ledger=[],files=[],busy=null,
     loaded=false,timer,draftTimer,tab='',catalogState='',scope='chat',draftAgent,pending=null;
 const byId=id=>chat.agents.find(a=>a.id===id);

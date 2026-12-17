@@ -14,7 +14,7 @@ python3 - "$app" <<'GENERATE'
 from pathlib import Path
 import base64, hashlib, sys
 data=Path('src/index.html').read_text()
-modules=('vendor/markdown-it','roles','projects','permissions','runner','routing','orchestrator','conversation','choices','chat')
+modules=('vendor/markdown-it','roles','projects','permissions','runner','routing','reviews','orchestrator','conversation','choices','chat')
 script="'use strict';\n"+'\n'.join(Path('src',m+'.js').read_text() for m in modules)
 for mod in modules[:-1]:
     data=data.replace(f'<script src="{mod}.js"></script>','')

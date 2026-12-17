@@ -5,7 +5,7 @@ doc.body=doc.getElementById('b');
 const w={webkit:{messageHandlers:{relay:{postMessage(o){requests.push(structuredClone(o))}}}}};
 const context=vm.createContext({document:doc,window:w,crypto,innerWidth:1280,Blob,clearTimeout,setTimeout:f=>setTimeout(f,1)});
 const run=code=>vm.runInContext(code,context);
-for(const file of ['vendor/markdown-it','roles','projects','permissions','runner','routing','orchestrator','conversation','choices','chat'])run(fs.readFileSync('src/'+file+'.js','utf8'));
+for(const file of ['vendor/markdown-it','roles','projects','permissions','runner','routing','reviews','orchestrator','conversation','choices','chat'])run(fs.readFileSync('src/'+file+'.js','utf8'));
 const reply=(type,text)=>w.receive({id:run("busy.runs?[...busy.runs.keys()][0]:busy.id"),type,text});
 const direct=()=>run('confirmQueue([selected()],$("question").value,$("question").value)');
 const click=(act,id,i)=>handlers.click({target:{closest(){return {dataset:{act,id,i}}}}});
@@ -711,3 +711,4 @@ require('./tests/updates.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/modelRecovery.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/sensitiveRouting.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/switchLimit.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/earlyReview.cjs')({assert,run,requests,els,click,load,w})

@@ -27,7 +27,8 @@ function identity(a){
 }
 function reportLabel(m){
  if(m.err)return m.retryLabel||'Остановлено';
- if(m.pending)return 'В работе';
+ if(m.pending)return m.stage?.startsWith('Доработка')?'Дорабатывает':'В работе';
+ if(m.assignment&&busy?.runs&&m.taskId===busy.flow.taskId&&[...busy.runs.values()].some(r=>r.review?.msg===m))return 'На проверке';
  if(m.partial&&(!m.verdict||m.verdict==='Принято'))return m.verdict?'Принято с оговоркой':'Частичный отчёт';
  return m.verdict||'Ответ готов'
 }
@@ -82,28 +83,41 @@ function scheduleReport(run){
  if(!window.requestAnimationFrame)return draw();
  run.draw=window.requestAnimationFrame(draw)
 }
-function stepRow(m){
+function stepRow(m,previous){
  const status=reportLabel(m);
  const changed=busy&&m.taskId===busy.flow.taskId&&seenSteps.get(m)!==status;
  seenSteps.set(m,status);
- const state=m.err?'failed':m.pending?'working':m.partial||m.verdict==='На доработку'?'revision':'complete';
+ const state=m.err?'failed':m.pending||status==='На проверке'?'working':m.partial||m.verdict==='На доработку'?'revision':'complete';
  const route=m.assignment?esc(m.from||'Руководитель')+'<i class="transfer">'+icon('arrow')+'</i>':'';
  const detail=m.assignment||m.stage;
+ const changedModel=previous&&routeKey(previous)!==routeKey(m);
+ const change=m.pending&&changedModel?'Замена модели · ':'';
  return `<button class="step ${state} ${changed?'fresh':''}" data-act="inspect" data-id="${esc(m.a)}" title="${esc([routeLabel(m),m.choiceReason,m.reason||detail].filter(Boolean).join(' · '))}">
   <i class="stepMark">${icon(m.err?'x':m.pending?'play':m.verdict==='На доработку'?'code':'check')}</i>
   <span class="stepRoute">${route}<b>${esc(m.name)}</b></span><span class="stepState">${esc(status)}</span>
   <span class="stepTask">${esc(detail)}</span>
-  ${m.assignment?'<span class="stepModel">'+esc(routeLabel(m))+'</span>':''}</button>`
+  ${m.assignment?'<span class="stepModel">'+change+esc(routeLabel(m))+'</span>':''}</button>`
 }
 function workSummary(origin,steps){
  if(!steps.length)return '';
  const active=origin.inProgress,problem=origin.problem||steps.findLast(m=>m.err)?.err;
- const rows=steps.filter(m=>m.assignment||m.pending||m.err);
- const count=steps.filter(m=>m.assignment).length;
+ // A worker has at most one assignment at a time. Keep its original position
+ // across retries and revisions, including in sessions from earlier releases.
+ const workers=new Map(),previous=new Map();
+ let lead;
+ for(const m of steps){
+   if(m.reviewFor)continue;
+   if(!m.assignment){lead=m;continue}
+   previous.set(m.a,workers.get(m.a));
+   workers.set(m.a,m)
+ }
+ const rows=[...workers.values()];
+ if(lead&&(!rows.length||lead.pending||lead.err))rows.push(lead);
+ const count=workers.size;
  const title=active?'В работе':origin.interrupted?'Работа прервана':'Ход работы';
  return `<details class="progress" ${active?'open':''}><summary>${icon('down')}${title}
   ${count?'<span>Поручений · '+count+'</span>':''}</summary>
-  ${(rows.length?rows:steps).map(stepRow).join('')}</details>`+
+  ${rows.map(m=>stepRow(m,previous.get(m.a))).join('')}</details>`+
   (problem&&origin.interrupted?'<div class="problem">'+esc(problem)+'</div>':'')
 }
 function copyButton(i){
@@ -111,6 +125,13 @@ function copyButton(i){
 }
 function userMessage(m,i){
  return '<div class="msg user">'+copyButton(i)+esc(m.text)+(m.files?.length?'<small>'+esc(m.files.join(' · '))+'</small>':'')+(m.interrupted?'<small>Прервано · исключено из контекста</small>':'')+'</div>'
+}
+function assignmentChange(prev,m){
+ if(!prev||prev.taskId!==m.taskId)return '';
+ const changes=[];
+ if(routeKey(prev)!==routeKey(m))changes.push('Модель заменена на '+modelTitle(m)+' · '+providers[m.provider]);
+ if(m.assignment&&prev.assignment!==m.assignment)changes.push('Задание изменено');
+ return changes.map(text=>'<div class="assignmentChange">'+icon('arrow')+esc(text)+'</div>').join('')
 }
 function replyMessage(m,i){
  const extra=m.meter?meterText(m.meter):'';
@@ -146,11 +167,14 @@ function feed(scroll=true){
    if(!groups.has(m.taskId))groups.set(m.taskId,[]);
    groups.get(m.taskId).push(m)
  }
+ let previous;
  $('feed').innerHTML=chat.msgs.map((m,i)=>{
    if(inspected&&m.a!==inspected&&!(m.a==='user'&&groups.has(m.taskId)))return '';
    if(m.a==='user')return userMessage(m,i)+(inspected?'':workSummary(m,groups.get(m.taskId)||[]));
    if(!inspected&&m.internal)return '';
-   return replyMessage(m,i)
+   const change=inspected?assignmentChange(previous,m):'';
+   previous=m;
+   return change+replyMessage(m,i)
  }).join('')|| (inspected?'<div class="empty">У этого агента пока нет поручений.</div>':'');
  if(scroll||near)box.scrollTop=box.scrollHeight;
  if(scroll)$('events').scrollTop=$('events').scrollHeight
