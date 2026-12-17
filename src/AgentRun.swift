@@ -114,6 +114,7 @@ func modelRow(_ row: Obj) -> Obj? {
     guard let id = row["id"] as? String, row["available"] as? Bool != false else { return nil }
     var result: Obj = ["id":id,"name":row["name"] as? String ?? id]
     let capabilities = row["capabilities"] as? Obj
+    if row["category"] as? String == "Uncensored" { result["uncensored"] = true }
     result["tools"] = capabilities?["tool_calling"] as? Bool
     result["reasoning"] = capabilities?["reasoning"] as? Bool
     result["structured"] = capabilities?["structured_output"] as? Bool

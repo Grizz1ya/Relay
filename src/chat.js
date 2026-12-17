@@ -85,7 +85,11 @@ function recoverTasks(messages){
  }
  for(const m of messages)if(stopped.has(m.taskId))m.interrupted=true
 }
+const defaultSwitchLimit=3;
+const validSwitchLimit=n=>Number.isSafeInteger(n)&&n>=0;
+let modelSwitchLimit=defaultSwitchLimit;
 function restoreSession(state){
+ modelSwitchLimit=validSwitchLimit(state.modelSwitchLimit)?state.modelSwitchLimit:defaultSwitchLimit;
  const clean={
    projects:records(state.projects,p=>typeof p.name==='string' && Array.isArray(p.folders)),
    ledger:records(state.ledger,r=>typeof r.chat==='string' && typeof r.status==='string')
@@ -151,7 +155,7 @@ function save(action='save'){
  if(!loaded)return;
  clearTimeout(draftTimer);
  if(!chats.includes(chat))chats.unshift(chat);
- post(action,{state:{version:6,projectTeams:1,chats,active:chat.id,ledger,projects,newChatChoice}})
+ post(action,{state:{version:6,projectTeams:1,chats,active:chat.id,ledger,projects,newChatChoice,modelSwitchLimit}})
 }
 function navigate(act,id){
  if(act==='chat'&&id===chat.id)return inspected?inspectAgent(null):undefined;
@@ -354,22 +358,50 @@ function updatesPanel(){
 }
 function restartWhenIdle(){
  if(!updatePending||!loaded||jobs.size||files.length||chats.some(c=>c!==chat&&attachments.get(c)?.length))return;
- if($('modal').open&&!['accounts','stats','updates'].includes(tab))return;
+ if($('modal').open&&!Object.hasOwn(settingsTabs,tab))return;
  updatePending=false;
  if($('modal').open)$('modal').close();
  document.body.inert=true;
  save('restartForUpdate')
 }
+const settingsTabs={general:'Главное',accounts:'Подключения',stats:'Расходы',updates:'Обновления'};
+function generalPanel(){
+ return `<div class="providerRow">
+ <div><b id="switchLabel">Лимит замен модели</b><small>Для руководителя и каждого поручения отдельно</small></div>
+ <div class="stepper">
+ <button data-act="stepLimit" data-id="-1" aria-label="Уменьшить лимит" id="lessSwitches">−</button>
+ <input id="switchLimit" type="number" min="0" step="1" aria-labelledby="switchLabel" aria-describedby="switchHint" value="${modelSwitchLimit}">
+ <button data-act="stepLimit" data-id="1" aria-label="Увеличить лимит">+</button>
+ </div></div>
+ <p id="switchHint">После отказа или сбоя Relay попробует другую модель. Первая попытка в лимит не входит. Укажи 0, чтобы отключить замены.</p>
+ <small>Действует со следующей задачи во всех чатах. Повторные запросы NanoGPT могут оплачиваться отдельно.</small>`
+}
+function setSwitchLimit(value){
+ if(!validSwitchLimit(value))return;
+ $('lessSwitches').disabled=value===0;
+ if(value===modelSwitchLimit)return;
+ modelSwitchLimit=value;
+ save()
+}
 function settings(which='accounts'){
  const state=cfg.nanoPending?'Проверяю ключ…':cfg.vault||(!cfg.key?'Ключ не подключён':billing.loading?'Обновляю данные…':billing.balanceError|| (billing.balance!=null?'Баланс '+money(billing.balance)+(Number(billing.nano)>0?' · '+Number(billing.nano)+' XNO':''):'Ключ в связке macOS'));
  const login=!cfg.cli?'Codex CLI не найден':cfg.checking?'Ожидаю Codex…':cfg.codexPending?'Проверяю вход…':cfg.auth==='ChatGPT'?'Вход через ChatGPT':cfg.auth?'Codex использует другой способ входа':'Требуется вход через Codex';
- modal('Настройки',`<div class="tabs"><button class="${which==='accounts'?'mint':''}" data-act="settings">Подключения</button><button class="${which==='stats'?'mint':''}" data-act="stats">Расходы</button><button class="${which==='updates'?'mint':''}" data-act="updates">Обновления</button>${which==='updates'?'':'<button data-act="refresh">Обновить</button>'}</div>
- ${which==='accounts'?`<div class="providerRow">${avatar('kimi')}<div><b>NanoGPT</b><small>${esc(state)}</small></div><button class="subtle" data-act="key">${cfg.key||cfg.vault?'Заменить ключ':cfg.nanoPending?'Ввести ключ':'Подключить'}</button></div>
+ const tabs=Object.entries(settingsTabs).map(([id,label])=>
+   `<button data-act="${id}" class="${which===id?'mint':''}" aria-pressed="${which===id}">${label}</button>`).join('');
+ modal('Настройки',`<div class="tabs">${tabs}${which==='accounts'||which==='stats'?'<button data-act="refresh">Обновить</button>':''}</div>
+ ${which==='general'?generalPanel():which==='accounts'?`<div class="providerRow">${avatar('kimi')}<div><b>NanoGPT</b><small>${esc(state)}</small></div><button class="subtle" data-act="key">${cfg.key||cfg.vault?'Заменить ключ':cfg.nanoPending?'Ввести ключ':'Подключить'}</button></div>
  <p>Ключ хранится в связке macOS. Оплата с баланса NanoGPT.</p>
  <div class="row"><button class="link" data-act="api">Получить API-ключ ↗</button>${cfg.key?'<button class="danger" data-act="forget">Отвязать ключ</button>':''}</div>
  <hr><div class="providerRow">${avatar('astra')}<div><b>ChatGPT</b><small>${esc(login)}</small></div>${cfg.cli&&cfg.auth!=='ChatGPT'&&!cfg.checking?'<button class="subtle" data-act="login">Войти</button>':''}</div>
  <p>Используется сохранённый вход Codex на этом Mac. Отдельный ключ OpenAI не нужен.</p>
  <hr><small>Подключения общие для всех чатов. Папки принадлежат проекту. Агенты, пресеты и их инструкции сохраняются отдельно в каждом чате. История и промпты хранятся на Mac без шифрования.</small>`:which==='updates'?updatesPanel():stats()}`,which)
+ if(which==='general'){
+   const input=$('switchLimit');
+   $('lessSwitches').disabled=modelSwitchLimit===0;
+   input.oninput=()=>{if(input.value!=='')setSwitchLimit(Number(input.value))};
+   input.onblur=()=>{input.value=modelSwitchLimit};
+   input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
+ }
 }
 function resize(){const t=$('question');t.style.height='auto';t.style.height=t.scrollHeight+'px'}
 function startQueue(seq,text,input,forward=false,permission='read',auto=null){
@@ -548,7 +580,7 @@ document.addEventListener('click',e=>{
  if(['rename','renameDone','delete','confirm'].includes(act)&&jobs.has(chats.find(c=>c.id===id)))return notice('В этом чате идёт работа');
  if(['key','forget','unlink','login'].includes(act)&&jobs.size)return notice('Дождись завершения задач перед сменой подключения');
  if(act==='inspect'||act==='overview')return inspectAgent(act==='inspect'?id:null);
- if(busy&&!['search','fold','send','copy','log','output','left','right','close','settings','stats','scope','refresh'].includes(act))return notice('Дождись завершения или останови задачу');
+ if(busy&&!['search','fold','send','copy','log','output','left','right','close','settings','general','accounts','stepLimit','stats','scope','refresh'].includes(act))return notice('Дождись завершения или останови задачу');
  switch(act){
   case 'left':case 'right':document.body.classList.toggle(act==='left'?'noLeft':'noRight');break;
   case 'search':$('search').hidden=!$('search').hidden;$('search').value='';$('search').focus();list();break;
@@ -570,8 +602,12 @@ document.addEventListener('click',e=>{
    if(chat.id===id)change(chats[0]||fresh(),true);
    else {save();list()}
    break;
-  case 'settings':settings();break;
-  case 'stats':settings('stats');break;
+  case 'settings':settings(cfg.key||cfg.auth==='ChatGPT'?'general':'accounts');break;
+  case 'general':case 'accounts':case 'stats':settings(act);break;
+  case 'stepLimit':
+   setSwitchLimit(modelSwitchLimit+Number(id));
+   $('switchLimit').value=modelSwitchLimit;
+   break;
   case 'updates':settings('updates');post('updateStatus');break;
   case 'checkUpdates':post('checkUpdates');break;
   case 'toggleUpdates':post('automaticUpdates',{enabled:!updateInfo.automatic});break;

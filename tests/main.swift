@@ -164,6 +164,8 @@ precondition(extended["tools"] as? Bool == false && extended["structured"] as? B
 precondition(extended["secret"] == nil && modelRow(["id":"gone","available":false]) == nil)
 let models=codexModelRows(Data(#"{"models":[{"slug":"x","visibility":"list","context_window":12000,"supported_reasoning_levels":[{}],"instructions":"private"}]}"#.utf8))
 precondition(models.first?["context"] as? Int == 12000 && models.first?["reasoning"] as? Bool == true && models.first?["instructions"] == nil)
+precondition(modelRow(["id":"lab/variant","category":"Uncensored"])!["uncensored"] as? Bool == true)
+precondition(modelRow(["id":"lab/other","category":"More"])!["uncensored"] as? Bool != true)
 print("PASS: public routing metadata, disabled models and private fields.")
 
 precondition(modelFailure(.completed,warning:"") == "incomplete")

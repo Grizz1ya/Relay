@@ -41,6 +41,7 @@ function confirmQueue(seq,text,input,forward=false,auto=null){
    modal('Загружаю модели','<p>Проверяю подключённые сервисы.</p><div class="foot"><button data-act="close">Отмена</button></div>','catalogWait');
    return
  }
+ if(auto&&seq[0].id==='auto')seq[0]=autoLead(seq[0],text,input,files,auto.budget);
  const checkNano=!!cfg.nanoPending&&seq.some(a=>a.provider==='nano');
  const checkCodex=!!cfg.codexPending&&seq.some(a=>a.provider==='codex');
  if(checkCodex&&cfg.checking)return notice('Проверка входа в Codex ещё идёт');

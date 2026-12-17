@@ -77,7 +77,7 @@ function renderChoices(){
    return rows.length?'<div class="choiceLabel">'+esc(title)+'</div>'+rows.join(''):''
  }
  let html='';
- if(matches('Авто','auto'))html=item('useAuto','',autoIcon(),'Авто','Выбрать основную модель автоматически',choice.kind==='auto');
+ if(matches('Авто','auto'))html=item('useAuto','',autoIcon(),'Авто',cfg.key?'Выбор по задаче. Возможны расходы NanoGPT.':'Выбрать основную модель автоматически',choice.kind==='auto');
  html+=group('Агенты чата',chat.agents.filter(a=>matches(a.name,a.role,modelTitle(a),a.model,providers[a.provider]))
    .map(a=>item('choose',a.id,identity(a),a.name,a.role+' · '+modelTitle(a),choice.kind==='agent'&&choice.id===a.id)));
  for(const provider of ['codex','nano']){
@@ -89,7 +89,7 @@ function renderChoices(){
      if(row.tools===false)labels.push('Без инструментов');
      if(recent.get(key)==='error')labels.push('Недавний сбой');
      const label=labels.join(' · ');
-     if(matches(providers[provider],id,name,label,...tags.map(k=>useCases[k])))
+     if(matches(providers[provider],id,name,label,...tags.map(k=>useCases[k]||k)))
        rows.push(item('useModel',key,'',name,label,choice.kind==='model'&&choice.provider===provider&&choice.model===id))
    }
    html+=group(providers[provider],rows)
@@ -103,7 +103,7 @@ function choiceButton(){
  const a=selected(),kind=chat.choice.kind;
  const mark=kind==='auto'?autoIcon():kind==='agent'?identity(a):avatar(stamp(a),'mini');
  $('mode').innerHTML=mark+'<span>'+esc(a.name)+'</span>'+icon('down');
- $('mode').title=routeLabel(a)+' · Для больших задач подключит агентов';
+ $('mode').title=kind==='auto'&&cfg.key?'Выбор по задаче. Для чувствительных тем возможен платный запрос к NanoGPT.':routeLabel(a)+' · Для больших задач подключит агентов';
  $('mode').disabled=!!busy
 }
 function initChoices(){

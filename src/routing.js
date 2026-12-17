@@ -30,6 +30,8 @@ function profileTags(r){
  const name=[r.id,r.name].join(' '),text=name+' '+(r.description||'');
  if(/never writes text|tool.selection model/i.test(text))return ['noText'];
  const tags=matchingSkills(text);
+ // Some providers group these variants under TEE. Mentions in descriptions may refer to a different model.
+ if(r.uncensored===true||/(?:^|[^a-z0-9])(?:uncensored|abliterated)(?![a-z0-9])/i.test(name))tags.push('uncensored');
  const size=name.match(/(?:^|[\s/_-])(\d+(?:\.\d+)?)b\b/i);
  if((size&&Number(size[1])<=12)||/\b(?:tiny|mini|nano|lite)\b/i.test(name)||/\bsmall (?:language )?model\b/i.test(text))tags.push('compact');
  if(/\b(fast|low latency|low-latency)\b/i.test(text))tags.push('fast');
@@ -41,11 +43,12 @@ function profileTags(r){
  if(r.context>=128000)tags.push('long');
  return tags
 }
-function profileLabel(tags,skills=[]){
+function profileLabel(tags,skills){
  if(tags.includes('noText'))return 'Только вызовы инструментов, без ответа';
- const areas=tags.filter(k=>useCases[k]).sort((a,b)=>Number(skills.includes(b))-Number(skills.includes(a)));
+ const areas=tags.filter(k=>useCases[k]&&(!skills||skills.includes(k)));
  const labels=areas.slice(0,2).map(k=>useCases[k]);
  if(!labels.length)labels.push(tags.includes('reasoning')?'Рассуждения':tags.includes('json')?'Структурированные ответы':'Общие задачи');
+ if(tags.includes('uncensored'))labels.push('Без цензуры');
  if(tags.includes('compact'))labels.push('Компактная');
  else if(tags.includes('long'))labels.push('Длинный контекст');
  return labels.join(' · ')
@@ -77,9 +80,16 @@ function modelPool(){
  }
  return pool
 }
-function taskProfile(topic,tokens){
+// The lead judges each assignment independently. Limit the local fallback to the task text.
+function sensitiveTopic(text){
+ if(/без цензуры|расцензуренн|\b(?:uncensored|abliterated)\b/i.test(text))return true;
+ const mechanical=/количество строк|(?:посчита|сосчита)й (?:число )?строк|объедини файлы|проверь формат|\bcount (?:the )?rows\b/i.test(text);
+ if(mechanical&&!/сравн|содержани|проанализ|переведи|\b(?:compare|translate|analy[sz]e)\b/i.test(text))return false;
+ return /\b(?:nsfw|gambling|casino|betting|profanity|hate speech)\b|казино|гемблинг|азартн\S* игр|букмекер|нецензурн|ненормативн\S* лексик|оскорблени|язык вражды|эротик|порнограф/i.test(text)
+}
+function taskProfile(topic,tokens,sensitive=sensitiveTopic(topic)){
  const skills=matchingSkills(topic);
- return {skills,tokens,complex:tokens>8000||skills.includes('analysis')||skills.includes('research')||
+ return {skills,tokens,sensitive,complex:tokens>8000||skills.includes('analysis')||skills.includes('research')||
    /сопостав|качественн|комплекс|подробн|архитектур|рефактор|тестир|разработ|проектир|multi.step|audit|compare|refactor|code review/i.test(topic)}
 }
 // A specialty match matters more than a single capability. Cost breaks close ties.
@@ -97,6 +107,7 @@ function modelScore(m,needs){
  }
  if(has('security')&&!needs.skills.includes('security'))score-=12;
  if(has('creative')&&!needs.skills.includes('creative')&&!needs.skills.includes('writing'))score-=10;
+ if(needs.sensitive&&has('uncensored'))score+=14;
  if(has('legacy'))score-=3;
  if(has('recentFailure'))score-=40;
  return score-Math.min(1,routeCost(m,needs.tokens))
@@ -122,6 +133,20 @@ function routeCost(m,tokens){
  if(!Number.isFinite(m.input)||!Number.isFinite(m.output))return Infinity;
  return (tokens*m.input+Math.min(1024,m.maxOutput||1024)*m.output)/1e6
 }
+// Auto may choose a low-refusal lead before the first request. Manual choices stay intact.
+function autoLead(lead,text,input,attachments,budget){
+ if(!connectedProvider('nano')||!sensitiveTopic(text))return lead;
+ const tokens=inputTokens(input+attachments.map(f=>f.text).join(''));
+ const needs=taskProfile(text,tokens,true),models=modelPool();
+ // Reserve instructions and include the model list in the paid input estimate.
+ const overhead=4096+(budget?inputTokens(JSON.stringify(models)):0);
+ const eligible=models.filter(m=>m.provider==='nano'&&m.tools===true&&canReport(m)&&m.tags.includes('uncensored')&&
+   !m.tags.includes('recentFailure')&&(!m.context||m.context>=tokens+4096)&&(!budget||routeCost(m,tokens+overhead)<=budget));
+ if(!eligible.length)return lead;
+ const best=bestModel(eligible,needs);
+ return {...lead,provider:best.provider,model:best.model,switched:lead.provider!==best.provider}
+}
+const bestModel=(models,needs)=>models.reduce((a,b)=>modelScore(b,needs)>modelScore(a,needs)?b:a);
 function routeTask(f,t,worker,retryTokens=0){
  const declined=f.declined.get(worker?.id);
  const direct=!retryTokens&&(t.provider!==undefined||t.model!==undefined);
@@ -130,26 +155,32 @@ function routeTask(f,t,worker,retryTokens=0){
  const provider=direct?t.provider:worker?.provider;
  const preferred=direct?t.model:worker?.model;
  const tokens=retryTokens||inputTokens(f.full+t.task+(worker?.prompt||'')+(t.criteria||''));
- const needs=taskProfile([worker?.role,t.role,t.name,t.task].join(' '),tokens);
+ const sensitive=typeof t.sensitive==='boolean'?t.sensitive:sensitiveTopic(t.task);
+ const needs=taskProfile([worker?.role,t.role,t.name,t.task].join(' '),tokens,sensitive);
+ // Only new automatic assignments may choose another service. Retries stay with the original provider.
+ const locked=fixedProvider(worker);
+ const allowAlternative=sensitive&&!retryTokens&&!f.explicit&&!locked;
  const candidates=f.models.filter(m=>{
-   if(provider&&m.provider!==provider)return false;
-   if(fixedProvider(worker)&&worker.provider!==m.provider)return false;
+   if(provider&&m.provider!==provider&&!(allowAlternative&&m.provider==='nano'&&m.tags.includes('uncensored')))return false;
+   if(locked&&worker.provider!==m.provider)return false;
    if(t.mode==='text'?m.provider!=='nano':m.tools===false)return false;
    if(m.context&&m.context<tokens+512)return false;
    return !f.options.budget||routeCost(m,tokens)<=f.options.budget-f.spent
  });
- const requested=candidates.find(m=>m.model===preferred);
+ const requested=candidates.find(m=>m.provider===provider&&m.model===preferred);
  const available=candidates.filter(m=>canReport(m)&&!f.failedModels.has(routeKey(m))&&!declined?.has(routeKey(m)));
  if(!available.length||direct&&!requested)
    throw new DecisionFormatError('Проверь provider и model, доступ к инструментам, размер контекста и остаток бюджета. Для агента со своим промптом сохрани сервис.');
- const best=available.reduce((a,b)=>modelScore(b,needs)>modelScore(a,needs)?b:a);
+ const best=bestModel(available,needs);
  // Preserve a valid leader decision unless local evidence strongly contradicts it.
- const keep=requested&&available.includes(requested)&&modelScore(best,needs)-modelScore(requested,needs)<6;
+ const preferVariant=sensitive&&best.tags.includes('uncensored')&&!requested?.tags.includes('uncensored');
+ const keep=requested&&available.includes(requested)&&!preferVariant&&modelScore(best,needs)-modelScore(requested,needs)<6;
  const chosen=keep?requested:best;
  const cost=routeCost(chosen,tokens);
  const label=profileLabel(chosen.tags,needs.skills);
- const why=keep&&direct&&autoText(t.why)?t.why.trim().slice(0,240):
+ const reason=keep&&direct&&autoText(t.why)?t.why.trim().slice(0,240):
    (requested&&!keep?'Скорректирован выбор модели · ':'')+label+
    (t.mode==='text'?' · Без инструментов':'')+(chosen.tags.includes('answered')?' · Уже отвечала в Relay':'');
- return {provider:chosen.provider,model:chosen.model,why,cost}
+ const why=sensitive&&chosen.tags.includes('uncensored')&&!/без цензуры/i.test(reason)?reason+' · Без цензуры':reason;
+ return {provider:chosen.provider,model:chosen.model,why,cost,sensitive}
 }
