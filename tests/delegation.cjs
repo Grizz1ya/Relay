@@ -7,7 +7,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
   w.receive({type:'done',id})
  }
  const reset=()=>{
-  load({version:6,chats:[{...run('fresh()'),autoModel:{provider:'nano',model},autoPrompt:'OLD_PROMPT'}]})
+  load({version:6,chats:[{...run('fresh()'),choice:{kind:'auto'},autoModel:{provider:'nano',model},autoPrompt:'OLD_PROMPT'}]})
   w.receive({type:'config',auth:'ChatGPT',cli:true,key:true})
   w.receive({type:'codexCatalog',rows:[{id:'gpt-6.3-astra'},{id:'chosen'}]})
   w.receive({type:'catalog',rows:[{id:model,tools:true},{id:'writer',tools:false,context:8192}]})

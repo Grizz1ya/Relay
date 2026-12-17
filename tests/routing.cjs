@@ -10,7 +10,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
   w.receive({type:'done',id})
  }
  function start(cfg=config,overrides={}){
-  load({chats:[{...run('fresh()'),...overrides}]})
+  load({chats:[{...run('fresh()'),choice:{kind:'auto'},...overrides}]})
   w.receive(cfg)
   w.receive({type:'codexCatalog',rows:codex})
   w.receive({type:'catalog',rows:nano})

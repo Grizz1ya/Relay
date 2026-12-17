@@ -1,5 +1,6 @@
 // A target describes one send. Only real, persistent agents live in chat.agents.
 const autoChoice=()=>({kind:'auto'});
+let newChatChoice=autoChoice();
 function validModel(value){
  return value&&Object.hasOwn(providers,value.provider)&&typeof value.model==='string'&&!!value.model.trim()
 }
@@ -36,6 +37,7 @@ function choose(choice){
  if(busy)return;
  if(choice.kind==='agent'&&!byId(choice.id))return;
  if(choice.kind==='model'&&!banks[choice.provider]?.some(([id])=>id===choice.model))return;
+ if(choice.kind!=='agent')newChatChoice={...choice};
  chat.choice=choice;
  hideModes();save();render(false);$('question').focus()
 }

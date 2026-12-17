@@ -1,7 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const paths={
- trash:'M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17',
  shield:'M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 9',
  panel:'M5 4H19Q21 4 21 6V18Q21 20 19 20H5Q3 20 3 18V6Q3 4 5 4ZM9 4V20',
  plus:'M5 12H19M12 5V19',search:'M18 10.5A7.5 7.5 0 1 1 3 10.5A7.5 7.5 0 1 1 18 10.5M16 16L21 21',
@@ -51,7 +50,7 @@ function stamp(a){
 const modelTitle=a=>banks[a.provider]?.find(([id])=>id===a.model)?.[1]||a.model||'Модель неизвестна';
 const agent=(name='Kimi',role='Собеседник',provider='nano',n=0)=>({id:uid(),name,role,provider,model:banks[provider][n][0],prompt:'',preset:''});
 function fresh(projectId=''){
- return {id:uid(),title:'Новый чат',projectId,presets:[],msgs:[],log:[],agents:[],draft:'',choice:autoChoice(),access:'read'}
+ return {id:uid(),title:'Новый чат',projectId,presets:[],msgs:[],log:[],agents:[],draft:'',choice:{...newChatChoice},access:'read'}
 }
 // Bridge objects can share empty collection instances. Create independent arrays
 // on import and exclude records that leaked into a different list in v5.
@@ -111,7 +110,12 @@ function restoreSession(state){
  ledger=clean.ledger;
  restoreProjects(clean);
 
- chat=chats.find(c=>c.id===state.active)||chats[0]||fresh()
+ const current=chats.find(c=>c.id===state.active)||chats[0];
+ // Older sessions only stored the choice inside each chat.
+ const saved=state.newChatChoice??current?.choice;
+ newChatChoice=saved?.kind==='model'&&validModel(saved)
+   ?{kind:'model',provider:saved.provider,model:saved.model}:autoChoice();
+ chat=current||fresh()
 }
 function migrate(c,hasRoster){
  if(hasRoster||c.choice||!c.msgs.length){
@@ -147,7 +151,7 @@ function save(action='save'){
  if(!loaded)return;
  clearTimeout(draftTimer);
  if(!chats.includes(chat))chats.unshift(chat);
- post(action,{state:{version:6,projectTeams:1,chats,active:chat.id,ledger,projects}})
+ post(action,{state:{version:6,projectTeams:1,chats,active:chat.id,ledger,projects,newChatChoice}})
 }
 function navigate(act,id){
  if(act==='chat'&&id===chat.id)return inspected?inspectAgent(null):undefined;
@@ -170,44 +174,7 @@ function change(c,removed=false){
  save();render();resize();$('question').focus()
 }
 const previews=new WeakMap();
-// Undo copies never enter the saved session, model input, or billing records.
-const undoTurns=new WeakMap();
 const initialTitle=text=>text.replace(/\s+/g,' ').slice(0,60);
-function askRemoveTurn(id){
- if(busy||!id)return;
- const m=chat.msgs.find(m=>m.a==='user'&&m.taskId===id);
- if(!m)return;
- pending={chatId:chat.id,taskId:id};
- modal('Удалить задачу?',`<p class="turnExcerpt">${esc(m.text.slice(0,170))}${m.text.length>170?'…':''}</p>
- <p>Из этого чата исчезнут запрос и все ответы на него. Агенты, их настройки и расходы сохранятся. Отменить удаление можно до нового запуска или закрытия Relay.</p>
- <div class="foot"><button data-act="close">Отмена</button><button class="removeConfirm" data-act="confirmTurn" data-id="${esc(id)}">Удалить задачу</button></div>`,'removeTurn')
-}
-function removeTurn(id){
- if(busy||tab!=='removeTurn'||!$('modal').open||pending?.chatId!==chat.id||pending.taskId!==id)return;
- const start=chat.msgs.findIndex(m=>m.a==='user'&&m.taskId===id);
- if(start<0)return;
- const nextUser=chat.msgs.findIndex((m,i)=>i>start&&m.a==='user');
- const end=nextUser<0?chat.msgs.length:nextUser;
- const ids=new Set(chat.msgs.slice(start,end).map(m=>m.taskId));
- const undo=undoTurns.get(chat)||[];
- const entry={msgs:chat.msgs,log:chat.log,title:chat.title};
- undo.push(entry);
- undoTurns.set(chat,undo);
- if(start===0&&chat.title===initialTitle(chat.msgs[start].text)){
-   chat.title=nextUser<0?'Новый чат':initialTitle(chat.msgs[nextUser].text)
- }
- entry.afterTitle=chat.title;
- chat.msgs=chat.msgs.slice(0,start).concat(chat.msgs.slice(end));
- chat.log=chat.msgs.length?chat.log.filter(e=>!ids.has(e.taskId)):[];
- pending=null;$('modal').close();save();render()
-}
-function restoreTurn(){
- const entry=undoTurns.get(chat)?.pop();
- if(!entry||busy)return;
- chat.msgs=entry.msgs;chat.log=entry.log;
- if(chat.title===entry.afterTitle)chat.title=entry.title;
- save();render()
-}
 function duration(ms){
  const s=Math.floor(Math.max(0,ms)/1000);
  const digits=n=>String(n).padStart(2,'0');
@@ -268,7 +235,6 @@ if(window.setInterval)window.setInterval(activityClock,1000);
 function header(){
  paintActivity();
  const connected=cfg.key||cfg.auth==='ChatGPT';
- $('undoTurn').hidden=busy!=null||!undoTurns.get(chat)?.length;
  const project=currentProject();
  $('folder').textContent=project?project.name+(roots().length>1?' · папок '+roots().length:''):'Выбрать проект';
  $('folder').title=project?roots().join('\n'):'Добавить чат в проект';
@@ -411,7 +377,6 @@ function startQueue(seq,text,input,forward=false,permission='read',auto=null){
  if(!roots().length&&permission==='project')return notice('Сначала выбери папку проекта для правок');
  if(permission==='full'&&accessFor()!=='full')return notice('Выбери режим доступа заново');
  const full=input+files.map(f=>'\n\n--- Вложение '+f.name+' ---\n'+f.text).join('');
- undoTurns.delete(chat);
  inspected=null;
  const taskId=uid();
  const origin=forward?null:{a:'user',taskId,inProgress:true,text,files:files.map(f=>f.name)};
@@ -597,9 +562,6 @@ document.addEventListener('click',e=>{
    if(projectBy(c.projectId))projectBy(c.projectId).folded=false;
    $('modal').close();save();render();break
   }
-  case 'removeTurn':askRemoveTurn(id);break;
-  case 'confirmTurn':removeTurn(id);break;
-  case 'undoTurn':restoreTurn();break;
   case 'delete':modal('Удалить чат?','<p>Агенты, промпты и переписка будут удалены из этой версии Relay. Статистика расходов сохранится.</p><button class="danger" data-act="confirm" data-id="'+id+'">Удалить</button>');break;
   case 'confirm':
    chats=chats.filter(c=>c.id!==id);

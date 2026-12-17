@@ -105,11 +105,13 @@ small{display:block;font-size:12px;color:var(--lite);font-weight:400;margin-top:
 .event:not(:last-child):after{content:"";position:absolute;left:3.5px;top:16px;bottom:-2px;border-left:1px solid #35373d}
 .event small{font-size:11px;color:var(--muted)}
 .msg{margin:0 0 26px;line-height:1.6;overflow-wrap:anywhere;font-size:15px}
-.user{width:fit-content;margin-left:auto;background:#292b30;border-radius:18px 18px 4px 18px;padding:12px 17px;max-width:87%;white-space:pre-wrap}
+.user{position:relative;width:fit-content;margin-left:auto;background:#292b30;border-radius:18px 18px 4px 18px;padding:12px 17px;max-width:87%;white-space:pre-wrap}
 .msghead{font-size:13px;font-weight:600;gap:9px;margin-bottom:9px}
 .msghead .avatar{width:27px;height:27px;border-radius:8px}
 .msghead button{margin-left:auto}
-.msghead button svg{width:15px}
+.msghead button svg,.user button svg{width:15px}
+.user button{position:absolute;right:calc(100% + 5px);top:8px;width:32px;color:var(--muted)}
+.user button:hover,.user button:focus-visible{color:var(--mint)}
 .content{line-height:1.62}
 .content pre{background:#101113;border:1px solid #31333a;border-radius:11px;padding:14px;overflow:auto;white-space:pre;font:13px/1.6 Menlo,monospace}
 .content code{background:#ffffff0a;padding:2px 4px;border-radius:4px;font-size:.92em}
@@ -253,16 +255,6 @@ dialog #toast{bottom:15px;width:90%;text-align:center}
 .commandOutput pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;padding:15px;background:#17181b;border-radius:12px;line-height:1.55;font:12px/1.6 ui-monospace,Menlo,monospace}
 .commandOutput p{overflow-wrap:anywhere}
 
-.user{position:relative}
-.removeTurnButton{position:absolute;left:-36px;top:5px;width:30px;color:var(--muted);opacity:.45}
-.user:hover .removeTurnButton,.removeTurnButton:focus-visible{opacity:1}
-.removeTurnButton:hover{color:#ffb6ac}
-.removeConfirm{background:#ffb6ac;color:#331614;font-weight:550;padding:9px 16px}
-.removeConfirm:hover{background:#ffc9c1;color:#331614}
-.turnExcerpt{background:#17181b;padding:12px 14px;border-radius:10px;white-space:pre-wrap}
-#undoTurn{font-size:12px}
-
-
 /* Conversation and individual agent views */
 ::selection{background:#386659;color:#fff}
 textarea,input{caret-color:var(--mint)}
@@ -276,7 +268,7 @@ textarea,input{caret-color:var(--mint)}
 #thread button{color:var(--lite);font-size:13px}
 #thread button:hover{color:var(--mint)}
 #backToChat svg{transform:rotate(-90deg)}
-.observing #compose,.observing #undoTurn{display:none}
+.observing #compose{display:none}
 .observing #bottom{padding-block:0 8px}
 #activity.auto #activityDetail{white-space:pre;max-height:6.4em}
 #activityStage,#activityDetail{min-width:0}

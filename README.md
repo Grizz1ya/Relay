@@ -7,7 +7,7 @@
   Опиши задачу в чате. Relay подберёт модели, распределит работу между агентами и соберёт общий ответ.
 </p>
 <p align="center">
-  <a href="https://github.com/Grizz1ya/Relay/releases/download/v5.13.0/Relay-5.13.0-macOS-arm64.zip"><strong>Скачать Relay 5.13.0</strong></a> ·
+  <a href="https://github.com/Grizz1ya/Relay/releases/download/v5.13.1/Relay-5.13.1-macOS-arm64.zip"><strong>Скачать Relay 5.13.1</strong></a> ·
   <a href="docs/guide.md">Руководство</a> ·
   <a href="https://github.com/Grizz1ya/Relay/releases">Все версии</a>
   <br>

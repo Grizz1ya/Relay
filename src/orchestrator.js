@@ -102,7 +102,7 @@ function startAuto(flow,options){
    if(length>100000)break;
    prior.unshift({role:m.a==='user'?'user':'assistant',text:m.text})
  }
- const f={...flow,options,lead,workers,prior,explicit:!!explicit.length,models,replacements:0,repairs:0,round:0,reports:[],historyRounds:[],queue:[],spent:0,unknown:false,steps:0};
+ const f={...flow,options,lead,workers,prior,explicit:!!explicit.length,models,retried:new Set(),failures:[],repairs:0,round:0,reports:[],historyRounds:[],queue:[],spent:0,unknown:false,steps:0};
  const team={id:flow.taskId,agent:lead,flow:f,started:now,checkpoint:now,runs:new Map()};
  setJob(flow.chat,team);
  try{launchWave(team,[null])}catch(e){endAuto(team,e.message)}
@@ -111,7 +111,7 @@ function launchWave(team,assignments){
  const f=team.flow;
  if(f.options.budget&&(f.unknown||f.spent>=f.options.budget))
    throw Error(f.unknown?'Нельзя проверить бюджет NanoGPT. Нет данных о цене.':'Исчерпан бюджет NanoGPT. Новых запусков не будет.');
- if(f.steps+assignments.length>1+4*f.options.rounds+f.replacements+f.repairs)throw Error('Достигнут лимит запусков команды.');
+ if(f.steps+assignments.length>1+4*f.options.rounds+f.retried.size+f.repairs)throw Error('Достигнут лимит запусков команды.');
  const requests=[];
  for(const t of assignments){
    const a=t?f.workers[t.agent-1]:f.lead,id=uid();
@@ -232,7 +232,7 @@ function endAuto(team,reason='',stopped=false){
  delete f.origin.inProgress;
  if(reason){
    const last=c.msgs.at(-1);
-   if(last===f.origin||last.err||!last.internal)c.msgs.push({...snapshot(f.lead),taskId:f.taskId,internal:true,stage:'Цель не подтверждена',text:'',err:reason});
+   if(last===f.origin||last.assignment||last.err||!last.internal)c.msgs.push({...snapshot(f.lead),taskId:f.taskId,internal:true,stage:'Цель не подтверждена',text:'',err:reason});
    else last.err=reason;
    f.origin.problem=reason;
    interruptTask(c.msgs,f.taskId)
@@ -240,23 +240,45 @@ function endAuto(team,reason='',stopped=false){
  log(team,f.lead,(reason||'Итог готов')+' · запусков '+f.steps+' · '+duration(Date.now()-team.started));
  save();refreshChat(c);pump()
 }
-// Refusals before any tool activity get one alternative on the same connection.
-// Missing data, permission denials, uncertain side effects and cancellation stop here.
+// Wait for independent readers. Do not start a later write or accept a
+// partial round as complete when a prerequisite is missing.
+function settleAssignment(team,r,problem=''){
+ const f=team.flow;
+ if(problem){
+   r.msg.err=problem;
+   r.msg.retryLabel='Отказ модели';
+   const reason=r.agent.name+' · '+problem;
+   if(!r.task)return endAuto(team,reason);
+   f.failures.push(reason);
+   log(team,r.agent,reason)
+ }
+ if(team.runs.size){save();refreshChat(f.chat);return}
+ if(!f.failures.length)return dispatchNext(team);
+ const ready=f.reports.map(report=>f.workers[report.agent-1].name);
+ const hint=ready.length?' Нажми на имя, чтобы открыть непроверенный отчёт — '+ready.join(', ')+'.':'';
+ endAuto(team,f.failures.join(' ')+hint)
+}
 function replaceModel(team,r){
  const f=team.flow,a=r.agent;
- r.msg.err='Отказ модели';
- if(f.replacements||r.proof.length||r.toolStarted)
-   throw Error('Отказ модели. Продолжить автоматически не удалось.');
+ // A retry reuses its assignment object. The leader uses a single null slot.
+ if(r.proof.length||r.toolStarted)
+   return settleAssignment(team,r,'Отказ после начала действий. Проверь выполненные шаги перед повтором.');
+ if(f.retried.has(r.task))
+   return settleAssignment(team,r,'Повторный отказ. Замена для этого поручения уже использована.');
  let route;
  try{route=routeTask(f,r.task||{task:f.text,mode:f.permission==='plain'?'text':'read'},a,a)}
- catch{throw Error('Нет подходящей замены у этого сервиса.')}
+ catch(error){
+   if(!(error instanceof DecisionFormatError))throw error;
+   return settleAssignment(team,r,'Отказ модели. У этого сервиса нет подходящей замены.')
+ }
  const replacement={...a,model:route.model};
- if(r.task)r.task.why=route.why;
- f.replacements++;
- if(r.task)f.workers[r.task.agent-1]=replacement;
- else f.lead=replacement;
+ f.retried.add(r.task);
+ if(r.task){
+   r.task.why=route.why;
+   f.workers[r.task.agent-1]=replacement
+ }else f.lead=replacement;
  r.msg.retryLabel='Замена модели';
- r.msg.err+=' · повтор с '+modelTitle(replacement);
+ r.msg.err='Отказ модели · повтор с '+modelTitle(replacement);
  log(team,a,a.name+' · '+r.msg.err);
  launchWave(team,[r.task])
 }
@@ -302,8 +324,7 @@ function receiveAuto(team,e){
  if(!r.task)return applyDecision(team,r);
  if(m.text.length>100000)throw Error('Отчёт слишком большой для автоматической проверки.');
  f.reports.push({agent:r.task.agent,provider:r.agent.provider,model:r.agent.model,task:r.task.task,result:m.text,events:r.proof});
- if(team.runs.size){save();refreshChat(f.chat);return}
- dispatchNext(team)
+ settleAssignment(team,r)
 }
 function paintAuto(team,now){
  const f=team.flow,active=[...team.runs.values()].filter(r=>!inspected||inspected===r.agent.id);

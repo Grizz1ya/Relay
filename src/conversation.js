@@ -101,15 +101,17 @@ function workSummary(origin,steps){
   ${(rows.length?rows:steps).map(stepRow).join('')}</details>`+
   (problem&&origin.interrupted?'<div class="problem">'+esc(problem)+'</div>':'')
 }
-function userMessage(m){
- const remove=!inspected&&!busy&&m.taskId?'<button class="removeTurnButton" data-act="removeTurn" data-id="'+esc(m.taskId)+'" title="Удалить задачу" aria-label="Удалить задачу">'+icon('trash')+'</button>':'';
- return '<div class="msg user">'+remove+esc(m.text)+(m.files?.length?'<small>'+esc(m.files.join(' · '))+'</small>':'')+(m.interrupted?'<small>Прервано · исключено из контекста</small>':'')+'</div>'
+function copyButton(i){
+ return '<button data-act="copy" data-i="'+i+'" title="Копировать сообщение" aria-label="Копировать сообщение">'+icon('copy')+'</button>'
+}
+function userMessage(m,i){
+ return '<div class="msg user">'+copyButton(i)+esc(m.text)+(m.files?.length?'<small>'+esc(m.files.join(' · '))+'</small>':'')+(m.interrupted?'<small>Прервано · исключено из контекста</small>':'')+'</div>'
 }
 function replyMessage(m,i){
  const extra=m.meter?meterText(m.meter):'';
  const streaming=m===busy?.msg?'liveText':m.pending&&m.assignment?'reportText':'';
  const text=m.internal&&m.pending&&!m.assignment?'':m.text;
- const copy=text?'<button data-act="copy" data-i="'+i+'" title="Копировать">'+icon('copy')+'</button>':'';
+ const copy=text?copyButton(i):'';
  const handoff=!inspected&&!busy&&!m.err&&!m.interrupted&&chat.agents.some(a=>a.id!==m.a)&&i===chat.msgs.length-1;
  return `<div class="msg"><div class="msghead">${identity(m)}${esc(m.name)}<span class="modelLabel">${esc(m.a.startsWith('model:')?providers[m.provider]:m.assignment?routeLabel(m):modelTitle(m))}</span>${copy}</div>
  ${m.stage?'<div class="autoStage">'+esc(m.stage)+'</div>':''}
@@ -141,7 +143,7 @@ function feed(scroll=true){
  }
  $('feed').innerHTML=chat.msgs.map((m,i)=>{
    if(inspected&&m.a!==inspected&&!(m.a==='user'&&groups.has(m.taskId)))return '';
-   if(m.a==='user')return userMessage(m)+(inspected?'':workSummary(m,groups.get(m.taskId)||[]));
+   if(m.a==='user')return userMessage(m,i)+(inspected?'':workSummary(m,groups.get(m.taskId)||[]));
    if(!inspected&&m.internal)return '';
    return replyMessage(m,i)
  }).join('')|| (inspected?'<div class="empty">У этого агента пока нет поручений.</div>':'');

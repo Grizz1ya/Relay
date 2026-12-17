@@ -8,7 +8,7 @@ const run=code=>vm.runInContext(code,context);
 for(const file of ['vendor/markdown-it','roles','projects','permissions','runner','routing','orchestrator','conversation','choices','chat'])run(fs.readFileSync('src/'+file+'.js','utf8'));
 const reply=(type,text)=>w.receive({id:run("busy.runs?[...busy.runs.keys()][0]:busy.id"),type,text});
 const direct=()=>run('confirmQueue([selected()],$("question").value,$("question").value)');
-const click=(act,id)=>handlers.click({target:{closest(){return {dataset:{act,id}}}}});
+const click=(act,id,i)=>handlers.click({target:{closest(){return {dataset:{act,id,i}}}}});
 const load=state=>w.receive({type:'load',state});
 require('./tests/choices.cjs')({assert,run,requests,els,click,load,w})
 load({chats:[]})
@@ -361,43 +361,35 @@ console.log('PASS: startup failure releases UI without a retry.')
  load(fromHandoff);verify()
  console.log('PASS: cancellation at every team position, interrupted sessions, older history, background stop, manual handoff and plain chat.')
 }
-// Removal affects a whole turn, including handoffs, without dropping unrelated state.
+// Copy the raw message, even in a filtered agent thread or during a run.
 {
- const c=withAgent()
- c.agents.push({...c.agents[0],id:'other',name:'other',prompt:'private'})
- c.draft='unsent'
- c.title='Custom title'
- c.msgs=[{a:'user',text:'REMOVE-ME',taskId:'a'},{a:'other',name:'other',model:'fixture',text:'reply',taskId:'a'},
-  {a:'other',name:'other',model:'fixture',text:'handoff',taskId:'b'},
-  {a:'user',text:'keep',taskId:'c'},{a:'other',name:'other',model:'fixture',text:'unrelated',taskId:'c'}]
- c.log=['a','b','c'].map(taskId=>({taskId,text:taskId,time:'time'}))
- const fees=[{chat:c.id,status:'done',usd:0.1}]
- load({version:5,chats:[structuredClone(c)],ledger:fees})
- click('removeTurn','a')
- assert.equal(run('tab'),'removeTurn')
- click('close');listeners.modalclose()
- click('confirmTurn','a')
- assert.equal(run('chat.msgs.length'),5)
- click('removeTurn','a');click('confirmTurn','a')
- assert.equal(run('chat.msgs.length'),2)
- assert.equal(run('chat.msgs[0].text'),'keep')
- assert.equal(run('chat.log.length'),1)
- assert.equal(run('chat.draft'),'unsent')
- assert.equal(run('chat.agents[1].prompt'),'private')
- assert.equal(run('chat.title'),'Custom title')
- assert.equal(run('ledger.length'),1)
- assert.ok(!JSON.stringify(requests.at(-1)).includes('REMOVE-ME'))
- click('removeTurn','c');click('confirmTurn','c')
- assert.equal(run('chat.msgs.length'),0)
- assert.equal(run('chat.log.length'),0)
- const cleaned=structuredClone(requests.at(-1).state)
- click('undoTurn');assert.equal(run('chat.msgs.length'),2)
- click('undoTurn');assert.equal(run('chat.msgs.length'),5)
- assert.equal(run('chat.log.length'),3)
- load(cleaned);click('undoTurn');assert.equal(run('chat.msgs.length'),0)
- assert.equal(run('chat.agents.length'),2)
- assert.equal(run('ledger.length'),1)
- console.log('PASS: scoped task removal, cancellation, undo, restart, original roles and accounting.')
+ const c=withAgent(),a=c.agents[0]
+ const text='Сравни <a> & "b"\n\n  **текст** 🪴'
+ c.msgs=[{a:'user',text:'Первый',taskId:'a'},
+  {a:'auto',name:'Авто',text:'Ответ',taskId:'a'},
+  {a:'user',text,files:['notes.txt'],taskId:'b',interrupted:true},
+  {a:a.id,name:a.name,model:a.model,provider:a.provider,text:'Отчёт',taskId:'b',internal:true}]
+ load({version:6,chats:[c]})
+ const copy=(i,expected)=>{
+   assert.match(els.feed.innerHTML,new RegExp('data-act="copy" data-i="'+i+'"'))
+   click('copy',undefined,String(i))
+   assert.equal(requests.at(-1).action,'copy')
+   assert.equal(requests.at(-1).text,expected)
+ }
+ assert.doesNotMatch(els.feed.innerHTML,/removeTurn|Удалить задачу/)
+ copy(0,'Первый');copy(1,'Ответ');copy(2,text)
+ click('inspect',a.id)
+ assert.doesNotMatch(els.feed.innerHTML,/Первый/)
+ copy(2,text)
+ click('overview')
+ w.receive({type:'config',auth:'ChatGPT',cli:true,key:true})
+ els.question.value='Ещё один запрос'
+ click('send')
+ assert.ok(run('busy'))
+ copy(4,'Ещё один запрос')
+ assert.ok(run('busy'))
+ click('send')
+ console.log('PASS: copy user and assistant messages, filtered indexes, multiline text, attachments and active runs.')
 }
 // Startup uses the system keychain dialog directly without any Relay unlock controls.
 {
