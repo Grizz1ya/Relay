@@ -1,0 +1,265 @@
+import Foundation
+import Network
+
+final class RedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse, newRequest request:URLRequest, completionHandler:@escaping (URLRequest?)->Void) {
+        completionHandler(nil)
+    }
+}
+
+// One ephemeral endpoint per Codex process. Only this object holds the upstream
+// credential and full NanoGPT output. Codex gets tool calls and messages over SSE.
+// All mutable state, including shutdown, is confined to the serial queue.
+final class NanoReplay: @unchecked Sendable {
+    private let queue=DispatchQueue(label:"local.relay.nano-replay")
+    private let listener:NWListener
+    private let model:String, key:String
+    private let session:URLSession
+    private let notify:(String)->Void
+    private static let backoff=[2,5]
+    private static let gatewayErrors:Set<Int>=[502,503,504]
+    private var connections=[NWConnection]()
+    private var inFlight=false
+    private var stopped=false
+    private var history=[Obj]()
+    private var pending=Set<String>()
+    let token=UUID().uuidString
+
+    init(model:String,key:String,configuration:URLSessionConfiguration = .ephemeral,notify:@escaping(String)->Void={_ in}) throws {
+        self.notify=notify
+        self.model=model;self.key=key
+        configuration.urlCache=nil
+        configuration.httpCookieStorage=nil
+        configuration.urlCredentialStorage=nil
+        session=URLSession(configuration:configuration,delegate:RedirectGuard(),delegateQueue:nil)
+        let parameters=NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:.any)
+        listener=try NWListener(using:parameters)
+    }
+
+    func start() async throws -> UInt16 {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in
+                guard !stopped else {continuation.resume(throwing:URLError(.cancelled));return}
+                listen(continuation)
+            }
+        }
+    }
+
+    private func listen(_ continuation:CheckedContinuation<UInt16,Error>){
+        listener.stateUpdateHandler={ [weak self] state in
+            guard let self else {return}
+            switch state {
+            case .ready:
+                self.listener.stateUpdateHandler=nil
+                guard let port=self.listener.port else {
+                    continuation.resume(throwing:URLError(.cannotConnectToHost));return
+                }
+                continuation.resume(returning:port.rawValue)
+            case .failed, .cancelled, .waiting:
+                self.listener.stateUpdateHandler=nil
+                continuation.resume(throwing:URLError(.cannotConnectToHost))
+            default:break
+            }
+        }
+        listener.newConnectionHandler={ [weak self] connection in
+            guard let self,!self.stopped,self.connections.count<4 else {connection.cancel();return}
+            self.connections.append(connection)
+            connection.start(queue:self.queue)
+            self.receive(connection,Data())
+            self.queue.asyncAfter(deadline:.now()+610){ [weak self,weak connection] in
+                if let connection {self?.close(connection)}
+            }
+        }
+        listener.start(queue:queue)
+    }
+
+    func stop(){
+        queue.async {
+            self.stopped=true
+            self.listener.cancel()
+            self.session.invalidateAndCancel()
+            self.connections.forEach{$0.cancel()}
+            self.connections.removeAll()
+            self.history.removeAll()
+        }
+    }
+
+    private func close(_ c:NWConnection){
+        connections.removeAll{$0===c}
+        c.cancel()
+    }
+
+    // Codex sends a single JSON POST with Content-Length. No upstream URL,
+    // authorization header, cookies or proxy settings are taken from the client.
+    private func receive(_ c:NWConnection,_ prefix:Data,length:Int?=nil){
+        c.receive(minimumIncompleteLength:1,maximumLength:65536){ [weak self] bytes,_,eof,error in
+            guard let self,!self.stopped,let bytes,!bytes.isEmpty,error==nil else {self?.close(c);return}
+            var data=prefix
+            data.append(bytes)
+            var size=length
+            if size==nil {
+                guard let end=data.range(of:Data("\r\n\r\n".utf8)) else {
+                    if data.count<16384 && !eof {self.receive(c,data)} else {self.close(c)}
+                    return
+                }
+                let lines=String(decoding:data[..<end.lowerBound],as:UTF8.self).components(separatedBy:"\r\n")
+                var headers=[String:String]()
+                for line in lines.dropFirst(){
+                    let field=line.split(separator:":",maxSplits:1)
+                    if field.count==2 {headers[field[0].lowercased()]=field[1].trimmingCharacters(in:.whitespaces)}
+                }
+                guard lines.first=="POST /v1/responses HTTP/1.1",
+                      headers["authorization"]=="Bearer "+self.token,
+                      headers["transfer-encoding"]==nil,
+                      let n=Int(headers["content-length"] ?? ""), (1...32*1024*1024).contains(n)
+                else {self.close(c);return}
+                data=Data(data[end.upperBound...])
+                size=n
+            }
+            guard let size else {self.close(c);return}
+            if data.count==size {self.forward(c,data)}
+            else if data.count<size && !eof {self.receive(c,data,length:size)}
+            else {self.close(c)}
+        }
+    }
+
+    private func reply(_ c:NWConnection,_ status:Int,_ data:Data){
+        let type=status==200 ? "text/event-stream" : "application/json"
+        let header="HTTP/1.1 \(status) \(status==200 ? "OK" : "Error")\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
+        c.send(content:Data(header.utf8)+data,completion:.contentProcessed{ [weak self] _ in self?.close(c) })
+    }
+
+    private func fail(_ c:NWConnection,_ message:String){
+        let data=try? JSONSerialization.data(withJSONObject:["error":["message":message]])
+        reply(c,400,data ?? Data())
+    }
+
+    private func forward(_ c:NWConnection,_ data:Data){
+        guard !inFlight,var body=try? JSONSerialization.jsonObject(with:data) as? Obj,
+              body["model"] as? String==model,let items=body["input"] as? [Obj] else {
+            fail(c,"Неверный запрос к NanoGPT.");return
+        }
+        var input=items
+        if !pending.isEmpty {
+            // Recover the exact prior output, including opaque fields and ordering
+            // that a CLI round trip can discard. Append only fresh tool results.
+            let results=items.filter { item in
+                guard let id=item["call_id"] as? String,pending.contains(id) else {return false}
+                return (item["type"] as? String)?.hasSuffix("_call_output")==true
+            }
+            guard results.count==pending.count,Set(results.compactMap{$0["call_id"] as? String})==pending else {
+                fail(c,"Не удалось сопоставить результаты инструментов NanoGPT. Повторного запуска не было.");return
+            }
+            input=history+results
+        }
+        var include=body["include"] as? [String] ?? []
+        if !include.contains("reasoning.encrypted_content"){include.append("reasoning.encrypted_content")}
+        body["input"]=input;body["include"]=include
+        body["store"]=false;body["stream"]=false
+        // Some NanoGPT routes reject the field itself, even when set to false.
+        // Leave tool definitions, returned calls and the agent scheduler alone.
+        body.removeValue(forKey:"parallel_tool_calls")
+        body.removeValue(forKey:"previous_response_id")
+        body.removeValue(forKey:"stream_options")
+        var request=URLRequest(url:URL(string:"https://api.nano-gpt.com/api/v1/responses")!)
+        request.httpMethod="POST"
+        request.timeoutInterval=600
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
+        guard let payload=try? JSONSerialization.data(withJSONObject:body) else {fail(c,"Некорректный запрос NanoGPT.");return}
+        request.httpBody=payload
+        inFlight=true
+        send(request,to:c,input:input,attempt:0)
+    }
+
+    // Only the failed HTTP exchange is repeated. Never relaunch the CLI or
+    // rebuild the tool history while the original client is awaiting a reply.
+    private func send(_ request:URLRequest,to c:NWConnection,input:[Obj],attempt:Int){
+        session.dataTask(with:request){ [weak self] data,response,error in
+            guard let self else {return}
+            self.queue.async {
+                guard !self.stopped else {return}
+                guard error==nil,let http=response as? HTTPURLResponse else {
+                    self.inFlight=false
+                    self.fail(c,"Соединение с NanoGPT прервано.");return
+                }
+                if let delay=self.retryDelay(http,attempt:attempt) {
+                    self.notify("HTTP \(http.statusCode) · повтор \(attempt+1) из \(Self.backoff.count) через \(delay) с")
+                    self.queue.asyncAfter(deadline:.now()+Double(delay)){ [weak self] in
+                        guard let self,!self.stopped else {return}
+                        guard self.connections.contains(where:{$0===c}),case .ready=c.state else {
+                            self.inFlight=false;self.close(c);return
+                        }
+                        self.notify("Повтор \(attempt+1) из \(Self.backoff.count) · жду ответ NanoGPT")
+                        self.send(request,to:c,input:input,attempt:attempt+1)
+                    }
+                    return
+                }
+                self.inFlight=false
+                let payload=data ?? Data()
+                guard http.statusCode==200 else {
+                    self.fail(c,self.failure(http.statusCode,payload,attempt:attempt));return
+                }
+                do {try self.complete(c,payload,input)}
+                catch {self.fail(c,"Не удалось разобрать завершённый ответ NanoGPT.")}
+            }
+        }.resume()
+    }
+
+    private func retryDelay(_ response:HTTPURLResponse,attempt:Int)->Int? {
+        guard Self.gatewayErrors.contains(response.statusCode),attempt<Self.backoff.count else {return nil}
+        let delay=Self.backoff[attempt]
+        guard let header=response.value(forHTTPHeaderField:"Retry-After") else {return delay}
+        // Do not retry early when the server asks for a long or unknown delay.
+        guard let seconds=Int(header),(0...30).contains(seconds) else {return nil}
+        return max(delay,seconds)
+    }
+
+    private func failure(_ status:Int,_ data:Data,attempt:Int)->String {
+        if Self.gatewayErrors.contains(status){
+            let count=attempt==0 ? "" : " Попыток — \(attempt+1)."
+            return "HTTP \(status) · Шлюз NanoGPT не вернул ответ модели \(model)." + count +
+                " Проверь ход работы перед повтором или выбери другую модель."
+        }
+        let json=try? JSONSerialization.jsonObject(with:data) as? Obj
+        let error=json?["error"] as? Obj
+        if error?["code"] as? String=="missing_tool_call_reasoning" {
+            return "NanoGPT не принял историю инструментов этой модели. Проверь выполненные действия перед повтором и выбери другую модель."
+        }
+        let detail=error?["message"] as? String ?? json?["message"] as? String ?? ""
+        let safe=String(safeOutput(detail,secret:key).prefix(450))
+        return safe.isEmpty ? "HTTP \(status)" : "HTTP \(status) · "+safe
+    }
+
+    private func complete(_ c:NWConnection,_ data:Data,_ input:[Obj]) throws {
+        guard var response=try JSONSerialization.jsonObject(with:data) as? Obj,
+              let id=response["id"] as? String,response["status"] as? String=="completed",
+              let output=response["output"] as? [Obj] else {
+            fail(c,"NanoGPT не завершил ответ. Проверь лимит токенов и доступность модели.");return
+        }
+        let tools=output.filter {["function_call","custom_tool_call","local_shell_call"].contains($0["type"] as? String ?? "")}
+        let calls=tools.compactMap{$0["call_id"] as? String}
+        guard Set(calls).count==tools.count,!calls.contains("") else {
+            fail(c,"NanoGPT вернул некорректные идентификаторы инструментов.");return
+        }
+        pending=Set(calls)
+        history=calls.isEmpty ? [] : input+output
+        let visible=output.filter{$0["type"] as? String != "reasoning"}
+        response["output"]=visible
+        var stream=Data()
+        func event(_ type:String,_ fields:Obj) throws {
+            var obj=fields;obj["type"]=type
+            stream.append(Data("event: \(type)\ndata: ".utf8))
+            stream.append(try JSONSerialization.data(withJSONObject:obj))
+            stream.append(Data("\n\n".utf8))
+        }
+        try event("response.created",["response":["id":id,"status":"in_progress","output":[]] as Obj])
+        for (i,item) in visible.enumerated(){
+            try event("response.output_item.added",["output_index":i,"item":item])
+            try event("response.output_item.done",["output_index":i,"item":item])
+        }
+        try event("response.completed",["response":response])
+        reply(c,200,stream)
+    }
+}

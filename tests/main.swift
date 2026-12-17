@@ -1,0 +1,167 @@
+import Foundation
+
+typealias Obj = [String:Any]
+let fm = FileManager.default
+let base = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("RelayTests-" + UUID().uuidString)
+let root = base.appendingPathComponent("project one")
+let extra = base.appendingPathComponent("project two")
+let storage = base.appendingPathComponent("state")
+defer { try? fm.removeItem(at: base) }
+for url in [root,extra,storage] {try fm.createDirectory(at: url, withIntermediateDirectories:true)}
+let stub = base.appendingPathComponent("fixture")
+try """
+#!/bin/sh
+set -eu
+[ "$1" = exec ]
+[ "$RELAY_NANO_API_KEY" = test-only ]
+grep -q 'relay-test'
+test -f sample.txt
+printf 'after\\n' > sample.txt
+grep -qx 'after' sample.txt
+printf '%s\\n' '{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"sample.txt"}]}}'
+printf '%s\\n' '{"type":"item.completed","item":{"type":"command_execution","command":"grep","exit_code":0}}'
+printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}'
+printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":88,"output_tokens":12}}'
+""".write(to:stub,atomically:true,encoding:.utf8)
+try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:stub.path)
+let file = root.appendingPathComponent("sample.txt")
+try "before\n".write(to:file,atomically:true,encoding:.utf8)
+var body:Obj = ["folder":root.path,"additional":[extra.path,root.path],"system":"demo \"\nrole","prompt":"relay-test","provider":"nano","permission":"project","model":"deepseek/test:thinking"]
+for provider in ["codex","nano"] {
+    for mode in [CodexAccess.read,.project,.full] {
+        var request=body
+        request["permission"]=mode.rawValue
+        request["provider"]=provider
+        let run=try AgentRun(request,storage:storage,replayPort:provider=="nano" ? 12345 : nil)
+        let proc=try run.process(cli:stub.path,environment:["PATH":"/usr/bin:/bin",AgentRun.credential:"stale"],key:"test-only",storage:storage)
+        let args=run.arguments
+        let summaries=args.indices.filter{args[$0].hasPrefix("model_reasoning_summary=")}
+        if provider=="nano" {
+            guard summaries.count==1,let i=summaries.first,i>0,args[i-1]=="-c",
+                  args[i] == #"model_reasoning_summary="none""# else {
+                print("FAIL: NanoGPT must omit reasoning.summary on all agent requests")
+                exit(1)
+            }
+        }else{
+            precondition(summaries.isEmpty)
+        }
+        precondition(args[args.firstIndex(of:"--sandbox")!+1]==mode.sandbox)
+        precondition(args.contains("--add-dir") == (mode == .project))
+        precondition(args.contains(extra.path) == (mode == .project))
+        precondition(run.extra.count==1 && run.folder.path==root.path)
+        precondition(String(decoding:run.input,as:UTF8.self).contains(extra.path))
+        precondition(!args.joined().contains("test-only"))
+        if provider=="nano" {
+            precondition((try? AgentRun(request,storage:storage))==nil)
+            precondition(args.contains(where:{$0.contains("http://127.0.0.1:12345/v1") && $0.contains("wire_api=\"responses\"")}))
+            precondition(args.contains(where:{$0.contains("shell_environment_policy.exclude") && $0.contains(AgentRun.credential)}))
+            precondition(proc.environment?[AgentRun.credential]=="test-only")
+            precondition((try? run.process(cli:stub.path,environment:[:],key:"",storage:storage))==nil)
+        }else{
+            precondition(proc.environment?[AgentRun.credential]==nil && !args.joined().contains("relay_nano"))
+        }
+        // Only the project-mode mock touches a file in our disposable directory.
+        if provider=="nano" && mode == .project {
+            let input=Pipe(),output=Pipe()
+            proc.standardInput=input
+            proc.standardOutput=output
+            try proc.run()
+            try input.fileHandleForWriting.write(contentsOf:run.input)
+            try input.fileHandleForWriting.close()
+            let data=output.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            precondition(proc.terminationStatus==0)
+            let events=try data.split(separator:10).map{try JSONSerialization.jsonObject(with:Data($0)) as! Obj}
+            let lines=events.compactMap(eventText)
+            precondition(lines[0].1.contains("sample.txt") && lines[1].1.contains("Выход 0") && lines[2].1=="ok")
+            precondition(events.last?["type"] as? String=="turn.completed")
+            let value=try String(contentsOf:file,encoding:.utf8)
+            precondition(value=="after\n")
+        }
+    }
+}
+for (field,value) in [("model","-c"),("model","bad\nname"),("folder",""),("folder",base.path+"/gone"),("permission","ask"),("provider","bad")] {
+    var bad=body
+    bad[field]=value
+    precondition((try? AgentRun(bad,storage:storage,replayPort:12345))==nil)
+}
+let row=try JSONSerialization.jsonObject(with:Data(#"{"id":"test","capabilities":{"tool_calling":true},"pricing":{"unit":"per_million_tokens","currency":"USD","prompt":3,"completion":12,"cacheReadInputPer1kTokens":0.001}}"#.utf8)) as! Obj
+let entry=modelRow(row)!
+precondition(entry["tools"] as? Bool==true && entry["input"] as? Double==3 && entry["cache"] as? Double==1)
+precondition(safeOutput("Authorization test-only",secret:"test-only")=="Authorization [скрыто]")
+print("PASS: provider isolation, mode flags, paths, mocked CLI write and command events, arguments, pricing and redaction.")
+
+let preview=commandPreview(["type":"item.completed","item":["type":"command_execution","aggregated_output":"output test-only"]],secret:"test-only")
+precondition(preview=="output [скрыто]")
+
+// The mock processes never use the network, models, personal folders or credentials.
+func streamTest(_ script:String,_ expected:StreamEnd,limit:Double=2)->[Obj] {
+    let proc=Process(),out=Pipe()
+    proc.executableURL=URL(fileURLWithPath:"/bin/sh")
+    proc.currentDirectoryURL=base
+    proc.arguments=["-c",script]
+    proc.standardOutput=out
+    proc.standardError=FileHandle.nullDevice
+    try! proc.run()
+    var events=[Obj]()
+    let started=ProcessInfo.processInfo.systemUptime
+    let end=AgentStream(quietSeconds:limit,pollMs:20).read(out.fileHandleForReading,process:proc){events.append($0)}
+    let elapsed=ProcessInfo.processInfo.systemUptime-started
+    if proc.isRunning {stopRunner(proc)}
+    precondition(end==expected,"Unexpected stream end: \(end), expected \(expected)")
+    precondition(elapsed<1.5,"Blocked on CLI shutdown")
+    return events
+}
+let hanging=streamTest(#"""
+printf '{"type":"turn.started"}\n{"type":"item.st'
+printf 'arted","item":{"type":"command_execution","command":"printf ok"}}\n'
+printf '{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}\n'
+printf '{"type":"turn.completed","usage":{"input_tokens":11}}\n'
+exec sleep 5
+"""#,.completed)
+precondition(hanging.count==4 && phaseFor(hanging[1])=="Выполняется команда")
+precondition(eventText(hanging[2])?.1=="ok")
+let quiet=streamTest("exec sleep 5",.silent,limit:0.15)
+precondition(quiet.isEmpty)
+let failure=streamTest(#"printf '{"type":"turn.failed","error":{"message":"failed"}}\n'; exec sleep 4"#,.failed)
+precondition(eventText(failure[0])?.1=="failed")
+let partial=streamTest(#"printf '{"type":"item.completed","item":{"type":"agent_message","text":"partial"}}'"#,.closed)
+precondition(partial.count==1 && eventText(partial[0])?.1=="partial")
+let inherited=streamTest(#"sleep 2 & printf '{"type":"turn.started"}\n'; exit 0"#,.closed)
+precondition(inherited.count==1)
+let privateEvent:Obj=["type":"item.started","item":["type":"reasoning","text":"PRIVATE"]]
+precondition(eventText(privateEvent)==nil && phaseFor(privateEvent)=="Модель обрабатывает запрос")
+print("PASS: split JSON, terminal event without EOF, stuck process, silence, failure, inherited pipe, no final newline, private fields.")
+
+var slots=RunSlots()
+precondition(slots.reserve("a",readBatch:"same"))
+precondition(!slots.reserve("a",readBatch:"same"))
+precondition(!slots.reserve("w",readBatch:nil))
+precondition(!slots.reserve("other",readBatch:"another"))
+precondition(slots.reserve("b",readBatch:"same"))
+precondition(slots.reserve("c",readBatch:"same"))
+precondition(!slots.reserve("d",readBatch:"same"))
+slots.release("a");slots.release("b")
+precondition(!slots.reserve("w",readBatch:nil))
+slots.release("c")
+precondition(slots.reserve("w",readBatch:nil))
+precondition(!slots.reserve("a",readBatch:"same"))
+slots.release("w")
+precondition(slots.ids.isEmpty)
+print("PASS: parallel read wave, exclusive writes, isolation, duplicate rejection and capacity.")
+
+
+let catalog = Data(#"{"identity":"private","models":[{"slug":"listed","visibility":"list","display_name":"Test","instructions":"private"},{"slug":"internal","visibility":"hide"}]}"#.utf8)
+let rows = codexModelRows(catalog)
+precondition(rows.count==1 && rows[0].count==2 && rows[0]["id"] as? String=="listed")
+precondition(codexModelRows(Data()).isEmpty)
+print("PASS: Codex catalog visibility, field allowlist and invalid cache.")
+
+let extended=modelRow(["id":"lab/test","description":"coding","context_length":4096,"max_output_tokens":768,
+    "capabilities":["tool_calling":false,"reasoning":true,"structured_output":true],"secret":"private"])!
+precondition(extended["context"] as? Int == 4096 && extended["maxOutput"] as? Int == 768)
+precondition(extended["tools"] as? Bool == false && extended["structured"] as? Bool == true && extended["reasoning"] as? Bool == true)
+precondition(extended["secret"] == nil && modelRow(["id":"gone","available":false]) == nil)
+let models=codexModelRows(Data(#"{"models":[{"slug":"x","visibility":"list","context_window":12000,"supported_reasoning_levels":[{}],"instructions":"private"}]}"#.utf8))
+precondition(models.first?["context"] as? Int == 12000 && models.first?["reasoning"] as? Bool == true && models.first?["instructions"] == nil)
+print("PASS: public routing metadata, disabled models and private fields.")

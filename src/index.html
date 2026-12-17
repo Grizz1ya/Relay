@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<aside id="left">
+<div class="brand"><div id="logo"></div>Relay<button data-act="left" title="Скрыть историю" data-icon="panel"></button></div>
+<button class="new" data-act="new" data-icon="plus">Новый чат<kbd>⌘ N</kbd></button>
+<button class="side makeProject" data-act="newProject" data-icon="folder">Новый проект</button>
+<div class="label row">Проекты и чаты<button data-act="search" data-icon="search" title="Поиск"></button></div>
+<input id="search" placeholder="Проект или чат" hidden>
+<div id="chats"></div>
+<button class="side" data-act="settings" data-icon="gear">Настройки<span id="status"></span></button>
+</aside>
+<main>
+<header><button id="openLeft" data-act="left" data-icon="panel" title="История"></button><button data-act="folder" data-icon="folder"><span id="folder">Выбрать проект</span><i data-icon="down"></i></button>
+<button id="undoTurn" class="link" data-act="undoTurn" hidden>Вернуть задачу</button>
+<button class="flip" data-act="right" data-icon="panel" title="Панель агентов"></button></header>
+<div id="thread" hidden></div>
+<section id="stream"><div id="feed"></div></section>
+<div id="bottom">
+<div id="welcome"><div id="orb"></div><h1>С чего начнём?</h1></div>
+<div id="activity" hidden>
+ <div class="row"><i class="dot busy"></i><span id="activityStage" role="status"></span><time id="activityTime"></time></div>
+ <div id="activityDetail"></div>
+</div>
+<div id="compose">
+<div id="files"></div>
+<textarea id="question" rows="2" placeholder="Напиши сообщение или опиши задачу…" autofocus></textarea>
+<div class="bar"><button data-act="files" data-icon="clip" title="Прикрепить текстовые файлы"></button>
+<button id="mode" data-act="mode" aria-expanded="false" aria-controls="modes"></button>
+<button id="permissions" data-act="permissions" aria-label="Разрешения агентов чата" aria-expanded="false"></button>
+<div id="permissionList" hidden></div><div id="modes" hidden>
+<label class="choiceSearch"><i data-icon="search"></i><input id="choiceSearch" type="search" autocomplete="off" placeholder="Поиск агентов и моделей" aria-label="Поиск агентов и моделей"></label>
+<div id="choices"></div>
+<button data-act="add" data-icon="plus">Создать агента</button>
+</div>
+<button id="send" data-act="send" title="Отправить"></button></div>
+</div>
+</div>
+</main>
+<aside id="right">
+<div class="title row">Агенты чата<span id="count"></span></div>
+<div id="agents"></div><button class="add" data-act="add" data-icon="plus">Добавить агента</button>
+<div class="label row">Ход работы<button data-act="log" title="Скопировать журнал" data-icon="copy"></button></div>
+<div id="events"></div>
+</aside>
+<dialog id="modal"><div id="inside"></div></dialog>
+<div id="toast" hidden></div>
+<script src="vendor/markdown-it.js"></script><script src="roles.js"></script><script src="projects.js"></script><script src="permissions.js"></script><script src="runner.js"></script><script src="routing.js"></script><script src="orchestrator.js"></script><script src="conversation.js"></script><script src="choices.js"></script><script src="chat.js"></script>
+</body></html>

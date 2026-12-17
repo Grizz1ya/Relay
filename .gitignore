@@ -1,0 +1,15 @@
+.DS_Store
+._*
+*.app/
+*.dSYM/
+*.zip
+*.dmg
+.build/
+DerivedData/
+.env
+.env.*
+*.pem
+*.p12
+*.key
+RelayLocal/
+session-v*.json

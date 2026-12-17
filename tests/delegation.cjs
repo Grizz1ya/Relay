@@ -1,0 +1,82 @@
+module.exports=({assert,run,requests,els,click,load,w})=>{
+ const model='deepseek/test:thinking'
+ const last=()=>requests.findLast(r=>r.action==='agent'||r.action==='plain')
+ const reply=(value)=>{
+  const id=last().id
+  w.receive({type:'message',id,text:typeof value==='string'?value:JSON.stringify(value)})
+  w.receive({type:'done',id})
+ }
+ const reset=()=>{
+  load({version:6,chats:[{...run('fresh()'),autoModel:{provider:'nano',model},autoPrompt:'OLD_PROMPT'}]})
+  w.receive({type:'config',auth:'ChatGPT',cli:true,key:true})
+  w.receive({type:'codexCatalog',rows:[{id:'gpt-6.3-astra'},{id:'chosen'}]})
+  w.receive({type:'catalog',rows:[{id:model,tools:true},{id:'writer',tools:false,context:8192}]})
+ }
+ const ask=()=>{els.question.value='Изучи источники, проведи анализ и подготовь большой отчёт';click('send')}
+ const plan={action:'delegate',review:'Подготовить отчёт',tasks:[
+  {name:'Аня',role:'Аналитик',task:'Проанализировать данные',mode:'read',provider:'nano',model},
+  {name:'Борис',role:'Рецензент',task:'Сверить источники',mode:'read',provider:'codex',model:'chosen'}
+ ]}
+ for(const [provider,id] of [['nano',model],['codex','chosen'],['nano','writer']]){
+  reset()
+  assert.equal(run('selected().model'),'gpt-6.3-astra')
+  click('mode')
+  assert.doesNotMatch(els.choices.innerHTML,/autoSettings|Настройки Авто/)
+  click('useModel',provider+':'+id)
+  ask()
+  const lead=last()
+  assert.equal(lead.model,id)
+  assert.equal(lead.provider,provider)
+  assert.equal(lead.action,id==='writer'?'plain':'agent')
+  assert.match(JSON.stringify(lead),/delegate/)
+  assert.doesNotMatch(JSON.stringify(lead),/OLD_PROMPT/)
+  assert.equal(run('chat.agents.length'),0)
+  reply(plan)
+  assert.equal(run('chat.agents.length'),2)
+  const [a,b]=requests.filter(r=>r.action==='agent').slice(-2)
+  assert.equal(a.folder,'');assert.equal(b.folder,'')
+  assert.equal(a.batch,b.batch);assert.notEqual(a.id,b.id)
+  w.receive({type:'message',id:a.id,text:'Анализ'})
+  w.receive({type:'done',id:a.id})
+  reply('Источники')
+  assert.equal(last().model,id)
+  assert.match(JSON.stringify(last()),/Источники/)
+  reply({action:'finish',review:'Проверено',answer:'Отчёт',checks:[1,2].map(agent=>({agent,pass:true,reason:'OK'}))})
+  assert.equal(run('busy'),null)
+  assert.match(els.feed.innerHTML,/Отчёт/)
+  assert.equal(run('selected().model'),id)
+  els.question.value='Сколько будет 2 + 2?';click('send')
+  reply({action:'answer',review:'Сложение',answer:'Четыре'})
+  assert.equal(run('chat.agents.length'),2)
+  assert.match(els.feed.innerHTML,/Четыре/)
+  assert.doesNotMatch(els.feed.innerHTML,/"action"/)
+ }
+ reset()
+ run("chat.agents.push({id:'lead',name:'Макс',role:'Автор',provider:'nano',model:'writer',prompt:'PERSONAL'})")
+ click('choose','lead');ask()
+ assert.match(JSON.stringify(last()),/PERSONAL/)
+ assert.equal(run('busy.flow.workers.length'),0)
+ reply({...plan,tasks:[plan.tasks[0]]})
+ assert.doesNotMatch(JSON.stringify(last()),/PERSONAL/)
+ click('send')
+ reset()
+ click('useModel','nano:'+model)
+ w.receive({type:'config',auth:'ChatGPT',cli:true,key:true,catalogLoading:true})
+ ask()
+ assert.equal(run('busy'),null)
+ w.receive({type:'config',auth:'ChatGPT',cli:true,key:true,catalogLoading:false})
+ assert.equal(last().model,model)
+ assert.ok(run('busy.runs'))
+ click('send')
+ reset()
+ click('useModel','nano:'+model)
+ w.receive({type:'config',auth:'',cli:false,key:true})
+ ask();click('approveTask','plain')
+ assert.equal(last().action,'plain')
+ reply({...plan,tasks:[{name:'Ева',role:'Писатель',task:'Статья',mode:'text',provider:'nano',model:'writer'}]})
+ assert.equal(last().model,'writer')
+ assert.equal(last().action,'plain')
+ assert.equal(last().folder,undefined)
+ click('send')
+ console.log('PASS: selected NanoGPT, ChatGPT, text-only and custom leaders, outside projects, simple answers and catalog wait.')
+}
