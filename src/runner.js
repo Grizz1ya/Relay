@@ -7,7 +7,7 @@ function setJob(c,job){
 }
 function refreshChat(c){
  if(c===chat)render(false);
- else list()
+ else {list();restartWhenIdle()}
 }
 function enqueue(job,run,action,data){
  waitingRuns.set(run.id,{job,run,action,data});

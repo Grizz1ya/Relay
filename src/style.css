@@ -141,7 +141,7 @@ hr{border:0;border-top:1px solid #37393f;margin:18px 0}
 .handoff{margin-top:8px;font-size:13px;padding:4px 0}
 .add{justify-content:flex-start;padding:8px;color:#c9ccd3;font-size:13px;margin-top:8px}
 dialog{max-height:94vh;width:min(510px,94%);overflow:auto;padding:25px 27px}
-dialog.editor,dialog.accounts,dialog.stats{width:min(590px,94%)}
+dialog.editor,dialog.accounts,dialog.stats,dialog.updates{width:min(590px,94%)}
 dialog label{margin:15px 0 7px;font-size:13px;font-weight:510;color:#dcdee5}
 dialog input,dialog select,dialog textarea{background:#18191c;border:1px solid #393d44;border-radius:9px;padding:10px;display:block;width:100%;font-size:14px;min-width:0;color:#eceef1}
 dialog textarea{min-height:84px;resize:vertical;max-height:38vh}
@@ -160,11 +160,11 @@ dialog small{margin-top:7px;line-height:1.45}
 .danger{color:#ffab9d;margin-right:auto;font-size:13px}
 .tabs{margin:18px 0 21px;color:var(--lite);border-bottom:1px solid #393b40;padding:0 0 8px}
 .tabs button{padding:5px 0;margin-right:12px}
-.tabs button:last-child{margin-left:auto;font-size:12px;margin-right:0}
+.tabs button[data-act=refresh]{margin-left:auto;font-size:12px;margin-right:0}
 .providerRow button{margin-left:auto}
 .providerRow small{margin-top:3px}
 .providerRow .avatar{width:39px;height:39px}
-.accounts p,.stats p{font-size:13px}
+.accounts p,.stats p,.updates p{font-size:13px}
 .link{padding:0;font-size:13px}
 .row .danger{margin-right:0}
 .switch{background:#17181b;padding:4px;border-radius:11px;color:#aaadb5;gap:2px}
@@ -388,3 +388,12 @@ summary{cursor:pointer;user-select:none;-webkit-user-select:none}
 
 .stepModel{grid-column:2/-1;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .autoWork small{display:block;color:#aab5bf;margin-top:6px;line-height:1.45}
+
+.updates .providerRow{min-height:54px}
+.updates .providerRow small{color:#adb3bd}
+.updates .autoIcon,.updates .autoIcon svg{width:38px;height:38px}
+.updates [role=switch]{background:#50545b;min-height:24px;width:42px;padding:3px;border-radius:20px;justify-content:flex-start}
+.updates [role=switch]::before{content:"";width:18px;height:18px;background:#fff;border-radius:50%;transition:transform .16s ease}
+.updates [role=switch][aria-checked=true]{background:var(--mint)}
+.updates [role=switch][aria-checked=true]::before{transform:translateX(18px);background:#142820}
+.updates p{margin:18px 0 0}

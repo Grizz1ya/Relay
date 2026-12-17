@@ -1,10 +1,13 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
+source ./sparkle.sh
 bundle="${RELAY_BUILD_DIR:-.}/Relay.app"
 app="$bundle/Contents"
-mkdir -p "$app"/{Resources,MacOS}
-swiftc -swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path "${TMPDIR:-/tmp}/relay-swift-modules" src/*.swift -o "$app/MacOS/Relay"
+mkdir -p "$app"/{Resources,MacOS,Frameworks}
+ditto --noextattr "$sparkle/Sparkle.framework" "$app/Frameworks/Sparkle.framework"
+cp "$sparkle/LICENSE" "$app/Resources/Sparkle.LICENSE"
+swiftc -swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path "${TMPDIR:-/tmp}/relay-swift-modules" -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks src/*.swift -o "$app/MacOS/Relay"
 cp src/Info.plist "$app/"
 cp src/Relay.icns src/vendor/markdown-it.LICENSE "$app/Resources/"
 python3 - "$app" <<'GENERATE'
@@ -22,4 +25,4 @@ data=data.replace('<script src="chat.js"></script>','<script>'+script+'</script>
 Path(sys.argv[1],'Resources/index.html').write_text(data)
 GENERATE
 codesign --force --sign "${RELAY_SIGN_IDENTITY:--}" "$bundle"
-codesign --verify --strict "$bundle"
+codesign --verify --deep --strict "$bundle"

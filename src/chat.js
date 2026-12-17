@@ -143,11 +143,11 @@ function notice(s){
  const el=$('toast');($('modal').open?$('modal'):document.body).appendChild(el);
  clearTimeout(timer);el.hidden=false;el.textContent=s;timer=setTimeout(()=>el.hidden=true,3700)
 }
-function save(){
+function save(action='save'){
  if(!loaded)return;
  clearTimeout(draftTimer);
  if(!chats.includes(chat))chats.unshift(chat);
- post('save',{state:{version:6,projectTeams:1,chats,active:chat.id,ledger,projects}})
+ post(action,{state:{version:6,projectTeams:1,chats,active:chat.id,ledger,projects}})
 }
 function navigate(act,id){
  if(act==='chat'&&id===chat.id)return inspected?inspectAgent(null):undefined;
@@ -278,7 +278,7 @@ function header(){
  $('send').innerHTML=icon(busy?'stop':'arrow');$('send').title=busy?'Остановить':'Отправить';
 }
 function render(scroll=true){
- list();panel();feed(scroll);header();
+ list();panel();feed(scroll);header();restartWhenIdle();
  $('files').innerHTML=files.map((f,i)=>'<button data-act="remove" data-i="'+i+'">'+esc(f.name)+icon('x')+'</button>').join('');
 }
 function modal(title,body,kind=''){
@@ -376,16 +376,34 @@ function stats(){
  '<p>'+(remote?'Все приложения этого ключа · '+esc(billing.from)+' — '+esc(billing.to)+' UTC.':'Одна задача агента считается одним запросом. ≈ — оценка по тарифу модели. Фактические списания смотри во вкладке «Ключ». Для ChatGPT учитываются только токены. '+(missing?'Без цены NanoGPT — '+missing+' запр.':''))+'</p>'}
  ${detail.length?'<table><thead><tr><th>'+(remote?'Модель':'Агент')+'</th><th>Запр.</th><th>Вход</th><th>Выход</th><th>Сумма</th></tr></thead><tbody>'+detail.map(([n,sub,c,i,o,usd])=>'<tr><td>'+esc(n)+'<small>'+esc(sub)+'</small></td><td>'+fmt(c)+'</td><td>'+fmt(i)+'</td><td>'+fmt(o)+'</td><td>'+esc(usd)+'</td></tr>').join('')+'</tbody></table>':!remote?'<div class="noData">Статистика появится после первого запроса</div>':''}`
 }
+let updateInfo={},updatePending=false;
+function updatesPanel(){
+ const {version,automatic,checked,canCheck}=updateInfo;
+ const last=checked?'Последняя проверка · '+checked:'Проверка ещё не выполнялась';
+ return `<div class="providerRow">${autoIcon()}<div><b>Relay ${esc(version||'')}</b><small>${esc(last)}</small></div>
+ <button data-act="checkUpdates" class="subtle" ${canCheck?'':'disabled'}>Проверить сейчас</button></div>
+ <hr><div class="providerRow"><div><b id="autoUpdateLabel">Проверять автоматически</b><small>Раз в день, пока Relay открыт</small></div>
+ <button data-act="toggleUpdates" role="switch" aria-labelledby="autoUpdateLabel" aria-checked="${!!automatic}" ${version?'':'disabled'}></button></div>
+ <p>Relay проверяет выпуски на GitHub. Ты сам решаешь, когда установить новую версию. Перед перезапуском приложение дождётся завершения задач и сохранит чаты.</p>`
+}
+function restartWhenIdle(){
+ if(!updatePending||!loaded||jobs.size||files.length||chats.some(c=>c!==chat&&attachments.get(c)?.length))return;
+ if($('modal').open&&!['accounts','stats','updates'].includes(tab))return;
+ updatePending=false;
+ if($('modal').open)$('modal').close();
+ document.body.inert=true;
+ save('restartForUpdate')
+}
 function settings(which='accounts'){
  const state=cfg.nanoPending?'Проверяю ключ…':cfg.vault||(!cfg.key?'Ключ не подключён':billing.loading?'Обновляю данные…':billing.balanceError|| (billing.balance!=null?'Баланс '+money(billing.balance)+(Number(billing.nano)>0?' · '+Number(billing.nano)+' XNO':''):'Ключ в связке macOS'));
  const login=!cfg.cli?'Codex CLI не найден':cfg.checking?'Ожидаю Codex…':cfg.codexPending?'Проверяю вход…':cfg.auth==='ChatGPT'?'Вход через ChatGPT':cfg.auth?'Codex использует другой способ входа':'Требуется вход через Codex';
- modal('Настройки',`<div class="tabs"><button class="${which==='accounts'?'mint':''}" data-act="settings">Подключения</button><button class="${which==='stats'?'mint':''}" data-act="stats">Расходы</button><button data-act="refresh">Обновить</button></div>
+ modal('Настройки',`<div class="tabs"><button class="${which==='accounts'?'mint':''}" data-act="settings">Подключения</button><button class="${which==='stats'?'mint':''}" data-act="stats">Расходы</button><button class="${which==='updates'?'mint':''}" data-act="updates">Обновления</button>${which==='updates'?'':'<button data-act="refresh">Обновить</button>'}</div>
  ${which==='accounts'?`<div class="providerRow">${avatar('kimi')}<div><b>NanoGPT</b><small>${esc(state)}</small></div><button class="subtle" data-act="key">${cfg.key||cfg.vault?'Заменить ключ':cfg.nanoPending?'Ввести ключ':'Подключить'}</button></div>
  <p>Ключ хранится в связке macOS. Оплата с баланса NanoGPT.</p>
  <div class="row"><button class="link" data-act="api">Получить API-ключ ↗</button>${cfg.key?'<button class="danger" data-act="forget">Отвязать ключ</button>':''}</div>
  <hr><div class="providerRow">${avatar('astra')}<div><b>ChatGPT</b><small>${esc(login)}</small></div>${cfg.cli&&cfg.auth!=='ChatGPT'&&!cfg.checking?'<button class="subtle" data-act="login">Войти</button>':''}</div>
  <p>Используется сохранённый вход Codex на этом Mac. Отдельный ключ OpenAI не нужен.</p>
- <hr><small>Подключения общие для всех чатов. Папки принадлежат проекту. Агенты, пресеты и их инструкции сохраняются отдельно в каждом чате. История и промпты хранятся на Mac без шифрования.</small>`:stats()}`,which)
+ <hr><small>Подключения общие для всех чатов. Папки принадлежат проекту. Агенты, пресеты и их инструкции сохраняются отдельно в каждом чате. История и промпты хранятся на Mac без шифрования.</small>`:which==='updates'?updatesPanel():stats()}`,which)
 }
 function resize(){const t=$('question');t.style.height='auto';t.style.height=t.scrollHeight+'px'}
 function startQueue(seq,text,input,forward=false,permission='read',auto=null){
@@ -527,6 +545,21 @@ window.receive=e=>{
    }
    break
   }
+  case 'updateStatus':
+   updateInfo=e;
+   if(tab==='updates'&&$('modal').open)settings('updates');
+   return
+  case 'updateReady':
+   updatePending=true;
+   restartWhenIdle();
+   if(updatePending)notice(jobs.size?'Relay обновится после завершения задач.':'Для обновления отправь или убери вложения и закрой окно настроек.');
+   return
+  case 'updateAborted':
+  case 'updateFailed':
+   updatePending=false;
+   document.body.inert=false;
+   if(e.text)notice(e.text);
+   return
   case 'billing':billing=e;break;
   case 'folders':pickedFolders(e.paths);return;
   case 'notice':notice(e.text);return;
@@ -576,6 +609,9 @@ document.addEventListener('click',e=>{
    break;
   case 'settings':settings();break;
   case 'stats':settings('stats');break;
+  case 'updates':settings('updates');post('updateStatus');break;
+  case 'checkUpdates':post('checkUpdates');break;
+  case 'toggleUpdates':post('automaticUpdates',{enabled:!updateInfo.automatic});break;
   case 'scope':scope=id;settings('stats');break;
   case 'refresh':case 'api':case 'login':case 'key':case 'files':post(act);break;
   case 'forget':modal('Отвязать NanoGPT?','<p>Relay удалит ключ из связки macOS. На сайте NanoGPT он останется действующим.</p><button class="danger" data-act="unlink">Отвязать</button>');break;
@@ -631,7 +667,7 @@ document.addEventListener('click',e=>{
 $('question').oninput=()=>{resize();chat.draft=$('question').value;clearTimeout(draftTimer);draftTimer=setTimeout(()=>{save();list()},260)};
 $('search').oninput=list;
 document.addEventListener('keydown',e=>{
- if($('modal').open)return;
+ if($('modal').open||document.body.inert)return;
  if(e.key==='Escape'){if(!$('modes').hidden)$('mode').focus();hideModes();hidePermissions();if(inspected)inspectAgent(null)}
  if(e.metaKey&&e.code==='KeyN'){e.preventDefault();navigate('new')}
  if(e.target===$('question')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)submit()}

@@ -112,6 +112,6 @@ function initDismiss(){
    startedOutside=false
  });
  dialog.addEventListener('close',()=>{
-   if(!dialog.open){tab='';pending=null;projectEdit=null;draftAgent=null}
+   if(!dialog.open){tab='';pending=null;projectEdit=null;draftAgent=null;restartWhenIdle()}
  })
 }

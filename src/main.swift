@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import Sparkle
 import Foundation
 
 typealias Obj = [String:Any]
@@ -25,6 +26,8 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
     let dir = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("RelayLocal")
     var history:URL { dir.appendingPathComponent("chats.json") }
     var readOnly = false
+    var updates:SPUStandardUpdaterController!
+    var pendingInstall:(()->Void)?
     func applicationDidFinishLaunching(_ note:Notification) {
         let menu = NSMenu()
         NSApp.mainMenu = menu
@@ -35,7 +38,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
             item.submenu = sub
             for (title,action,key) in defs { sub.addItem(withTitle:title,action:NSSelectorFromString(action),keyEquivalent:key) }
         }
-        group("Relay",[("Скрыть Relay","hide:","h"),("Завершить Relay","terminate:","q")])
+        group("Relay",[("Проверить обновления…","checkForUpdates:",""),("Скрыть Relay","hide:","h"),("Завершить Relay","terminate:","q")])
         group("Правка",[("Отменить","undo:","z"),("Повторить","redo:","Z"),("Вырезать","cut:","x"),("Копировать","copy:","c"),("Вставить","paste:","v"),("Выделить всё","selectAll:","a")])
         group("Окно",[("Свернуть","performMiniaturize:","m"),("Закрыть","performClose:","w")])
         let config = WKWebViewConfiguration()
@@ -56,6 +59,8 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
         NSApp.activate(ignoringOtherApps:true)
         let file = Bundle.main.url(forResource:"index",withExtension:"html")!
         web.loadFileURL(file,allowingReadAccessTo:file.deletingLastPathComponent())
+        updates=SPUStandardUpdaterController(startingUpdater:true,updaterDelegate:self,userDriverDelegate:nil)
+        menu.items.first?.submenu?.items.first?.target=updates
     }
     func webView(_ webView:WKWebView, decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
         decisionHandler(action.request.url == Bundle.main.url(forResource:"index",withExtension:"html") && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
@@ -166,12 +171,29 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
             if b["codex"] as? Bool == true && codexPending && cli != nil && !checking {
                 checkLogin(probe:id)
             } else { config(probe:id) }
-        case "save":
+        case "updateStatus": sendUpdateStatus()
+        case "checkUpdates":
+            if pendingInstall != nil {send(["type":"updateReady"])}
+            else {updates.checkForUpdates(nil)}
+        case "automaticUpdates":
+            if let enabled=b["enabled"] as? Bool {updates.updater.automaticallyChecksForUpdates=enabled}
+            sendUpdateStatus()
+        case "save","restartForUpdate":
+            let installing=action=="restartForUpdate"
+            if installing && (pendingInstall==nil || !slots.ids.isEmpty || readOnly) {
+                send(["type":"updateFailed","text":"Не удалось подготовить перезапуск. Заверши задачи и проверь сохранение чатов."])
+                return
+            }
             guard !readOnly,let state=b["state"] as? Obj,state["chats"] is [Obj] else {return}
             do {
                 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 try JSONSerialization.data(withJSONObject:state).write(to:sessionFile,options:.atomic)
-            } catch {send(["type":"notice","text":"Не удалось сохранить историю"])}
+                if installing {
+                    let resume=pendingInstall
+                    pendingInstall=nil
+                    resume?()
+                }
+            } catch {send(["type":installing ? "updateFailed":"notice","text":"Не удалось сохранить историю"])}
         case "refresh":
             if key.isEmpty {loadNano()} else {refreshAccount()}
             config()
