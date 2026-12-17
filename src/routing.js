@@ -50,16 +50,18 @@ function routeCost(m,tokens){
  if(!Number.isFinite(m.input)||!Number.isFinite(m.output))return Infinity;
  return (tokens*m.input+Math.min(1024,m.maxOutput||1024)*m.output)/1e6
 }
-function routeTask(f,t,worker,excluded=null){
- const direct=!excluded&&(t.provider!==undefined||t.model!==undefined);
+const routeKey=a=>a.provider+':'+a.model;
+function routeTask(f,t,worker,retryTokens=0){
+ const declined=f.declined.get(worker?.id);
+ const direct=!retryTokens&&(t.provider!==undefined||t.model!==undefined);
  if(direct&&(!autoText(t.model)||!['codex','nano'].includes(t.provider)))
    throw new DecisionFormatError('Укажи provider (codex или nano) и точный model из одной строки models.');
- const provider=excluded?.provider||(direct?t.provider:worker?.provider);
- const model=excluded?null:direct?t.model:worker?.model;
- const tokens=inputTokens(f.full+t.task+(worker?.prompt||'')+(t.criteria||''));
+ const provider=direct?t.provider:worker?.provider;
+ const model=direct?t.model:worker&&!declined?.has(routeKey(worker))?worker.model:null;
+ const tokens=retryTokens||inputTokens(f.full+t.task+(worker?.prompt||'')+(t.criteria||''));
  const topic=[worker?.role,t.role,t.task].join(' ');
  const candidates=f.models.filter(m=>{
-   if(provider&&m.provider!==provider||model&&m.model!==model||excluded&&m.model===excluded.model)return false;
+   if(provider&&m.provider!==provider||model&&m.model!==model||declined?.has(routeKey(m)))return false;
    if(fixedProvider(worker)&&worker.provider!==m.provider)return false;
    if(t.mode==='text'?m.provider!=='nano':m.tools===false)return false;
    if(m.context&&m.context<tokens+512)return false;

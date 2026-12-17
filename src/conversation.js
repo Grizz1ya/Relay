@@ -25,19 +25,25 @@ function identity(a){
  const letter=Array.from(a.name||'?')[0];
  return '<i class="avatar initial tone'+letter.codePointAt(0)%5+'">'+esc(letter.toUpperCase())+'</i>'
 }
+function reportLabel(m){
+ if(m.err)return m.retryLabel||'Остановлено';
+ if(m.pending)return 'В работе';
+ if(m.partial&&(!m.verdict||m.verdict==='Принято'))return m.verdict?'Принято с оговоркой':'Частичный отчёт';
+ return m.verdict||'Ответ готов'
+}
 function panel(){
  const runs=busy?.runs?[...busy.runs.values()]:busy?[busy]:[];
  $('count').textContent=chat.agents.length;
  $('agents').innerHTML=chat.agents.map(a=>{
    const picked=chat.choice.kind==='agent'&&chat.choice.id===a.id,run=runs.find(r=>r.agent.id===a.id);
    const last=chat.msgs.findLast(m=>m.a===a.id);
-   let state=last?.verdict||(last?.err?'Остановлено':'Ответ готов');
+   let state=last?reportLabel(last):modelTitle(a);
    if(run)state=run.msg.assignment||run.msg.stage||run.phase||'Запуск';
    const label='Настройки агента · '+a.name;
    return `<div class="agentRow ${inspected===a.id?'viewing':picked?'favorite':''}">
    <button class="agent" data-act="inspect" data-id="${esc(a.id)}" title="${esc([a.name,a.role,routeLabel(run?.agent||a),state].join(' · '))}">
    ${identity(run?.agent||a)}<span class="ainfo"><span>${esc(a.name)}</span><small>${esc(a.role)}</small>
-   <small class="${run?'liveStatus':''}">${run?'<i class="dot busy"></i>':''}${esc(!last?modelTitle(a):state)}</small></span></button>
+   <small class="${run?'liveStatus':''}">${run?'<i class="dot busy"></i>':''}${esc(state)}</small></span></button>
    <button class="agentSettings" data-act="edit" data-id="${esc(a.id)}" aria-label="${esc(label)}" title="${esc(label)}" ${busy?'disabled':''}>${icon('sliders')}</button></div>`
  }).join('');
  renderLog()
@@ -77,16 +83,15 @@ function scheduleReport(run){
  run.draw=window.requestAnimationFrame(draw)
 }
 function stepRow(m){
- let status=m.pending?'В работе':m.verdict||'Ответ готов';
- if(m.err)status=m.retryLabel||'Остановлено';
+ const status=reportLabel(m);
  const changed=busy&&m.taskId===busy.flow.taskId&&seenSteps.get(m)!==status;
  seenSteps.set(m,status);
- const state=m.err?'failed':m.pending?'working':m.verdict==='На доработку'?'revision':'complete';
+ const state=m.err?'failed':m.pending?'working':m.partial||m.verdict==='На доработку'?'revision':'complete';
  const route=m.assignment?esc(m.from||'Руководитель')+'<i class="transfer">'+icon('arrow')+'</i>':'';
  const detail=m.assignment||m.stage;
  return `<button class="step ${state} ${changed?'fresh':''}" data-act="inspect" data-id="${esc(m.a)}" title="${esc([routeLabel(m),m.choiceReason,m.reason||detail].filter(Boolean).join(' · '))}">
   <i class="stepMark">${icon(m.err?'x':m.pending?'play':m.verdict==='На доработку'?'code':'check')}</i>
-  <span class="stepRoute">${route}<b>${esc(m.name)}</b></span><span class="stepState">${status}</span>
+  <span class="stepRoute">${route}<b>${esc(m.name)}</b></span><span class="stepState">${esc(status)}</span>
   <span class="stepTask">${esc(detail)}</span>
   ${m.assignment?'<span class="stepModel">'+esc(routeLabel(m))+'</span>':''}</button>`
 }
