@@ -22,9 +22,13 @@ function restoreChoice(c,previous){
 function autoModel(){
  if(connectedProvider('codex')||cfg.codexPending||!cfg.key){
    const models=catalogs.codex,astra='gpt-6.3-astra';
-   return {provider:'codex',model:!models.size||models.has(astra)?astra:models.keys().next().value}
+   const recent=recentRoutes();
+   const healthy=id=>recent.get('codex:'+id)!=='error';
+   const preferred=!models.size||models.has(astra)?astra:models.keys().next().value;
+   return {provider:'codex',model:healthy(preferred)?preferred:[...models.keys()].find(healthy)||preferred}
  }
- const first=[...catalogs.nano.values()].find(m=>m.tools===true);
+ const recent=recentRoutes(),models=[...catalogs.nano.values()].filter(m=>m.tools===true);
+ const first=models.find(m=>recent.get('nano:'+m.id)!=='error'&&!profileTags(m).includes('noText'))||models[0];
  return {provider:'nano',model:first?.id||banks.nano[0][0]}
 }
 function selected(){
@@ -60,7 +64,7 @@ function toggleModes(){
 }
 function renderChoices(){
  if($('modes').hidden)return;
- const choice=chat.choice;
+ const choice=chat.choice,recent=recentRoutes();
  const words=$('choiceSearch').value.toLowerCase().trim().split(/\s+/);
  const matches=(...parts)=>{
    const text=parts.join(' ').toLowerCase();
@@ -77,10 +81,17 @@ function renderChoices(){
  html+=group('Агенты чата',chat.agents.filter(a=>matches(a.name,a.role,modelTitle(a),a.model,providers[a.provider]))
    .map(a=>item('choose',a.id,identity(a),a.name,a.role+' · '+modelTitle(a),choice.kind==='agent'&&choice.id===a.id)));
  for(const provider of ['codex','nano']){
-   const rows=banks[provider].filter(([id,name])=>matches(providers[provider],id,name)).map(([id,name])=>{
-     const label=provider==='nano'&&catalogModels.get(id)?.tools===false?'Без инструментов':'';
-     return item('useModel',provider+':'+id,'',name,label,choice.kind==='model'&&choice.provider===provider&&choice.model===id)
-   });
+   const rows=[];
+   for(const [id,name] of banks[provider]){
+     const row=catalogs[provider].get(id)||{id,name};
+     const key=provider+':'+id;
+     const tags=profileTags(row),labels=[profileLabel(tags)];
+     if(row.tools===false)labels.push('Без инструментов');
+     if(recent.get(key)==='error')labels.push('Недавний сбой');
+     const label=labels.join(' · ');
+     if(matches(providers[provider],id,name,label,...tags.map(k=>useCases[k])))
+       rows.push(item('useModel',key,'',name,label,choice.kind==='model'&&choice.provider===provider&&choice.model===id))
+   }
    html+=group(providers[provider],rows)
  }
  const box=$('choices');

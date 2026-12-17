@@ -436,7 +436,8 @@ function next(flow){
 function recordUsage(flow,id,a,msg,type){
  if(a.provider==='nano'&&flow.permission!=='plain')estimate(msg.meter,a.model);
  if(type!=='cancelled'){
-   const r={id,chat:flow.chat.id,project:flow.chat.projectId,agent:a.id,name:a.name,model:a.model,provider:a.provider,date:dateKey(),status:type,...msg.meter};
+   const r={id,chat:flow.chat.id,project:flow.chat.projectId,agent:a.id,name:a.name,model:a.model,provider:a.provider,date:dateKey(),at:Date.now(),status:type,...msg.meter};
+   if(msg.transport)r.transport=msg.transport;
    ledger.push(r)
  }
 }

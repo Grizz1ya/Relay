@@ -484,7 +484,7 @@ console.log('PASS: startup failure releases UI without a retry.')
    }
    assert.equal(requests.at(-1).permission,'read')
    assert.equal(run('busy.flow.permission'),mode==='ask'?'project':mode)
-   reply('done')
+   reply('message',JSON.stringify({action:'answer',review:'OK',answer:'Ответ'}));reply('done')
    restart()
    assert.equal(run('accessFor()'),mode)
  }
@@ -509,7 +509,7 @@ console.log('PASS: startup failure releases UI without a retry.')
    assert.equal(requests.at(-1).folder,path)
    assert.equal(requests.at(-1).permission,'read')
    assert.equal(run('busy.flow.permission'),'project')
-   reply('done')
+   reply('message',JSON.stringify({action:'answer',review:'OK',answer:'Ответ'}));reply('done')
  }
  const bad=saved()
  bad.chats.find(x=>x.id===c.id).access='invalid'
@@ -708,3 +708,4 @@ require('./tests/automatic.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/routing.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/delegation.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/updates.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/modelRecovery.cjs')({assert,run,requests,els,click,load,w})

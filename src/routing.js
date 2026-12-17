@@ -6,38 +6,110 @@ function fixedProvider(a){
  return !!a?.prompt&&!roleLibrary.some(r=>r.id===a.preset&&r.prompt===a.prompt)
 }
 const specialties={
+ security:/security research|cybersecurity|vulnerability analysis|уязвимост|безопасност/i,
+ creative:/roleplay|storytelling|fiction|ролев[аоы]|художественн|рассказ/i,
+ support:/customer support|customer service|поддержк|саппорт/i,
+ dialogue:/conversation|dialogue|customer support|customer service|диалог|общени|переписк|тональност|тон ответ/i,
+ data:/data analysis|data engineering|spreadsheets|\b(?:sql|csv|analytics)\b|статист|данны|таблиц|метрик|выгруз/i,
  code:/\b(?:coding|code|coder|programming|debugging|software engineering)\b|код(?:[ауе]|ом)?(?![а-я])|программ|разработ|рефактор|тестир/i,
- math:/math|scientific|алгебр|математ|вычисл|формул/i,
- analysis:/reasoning|analysis|research|аналит|анализ|исслед|аудит|провер/i,
+ writing:/writing|creative|редакт|напис|рассказ|стил[ья]|копирайт/i,
  translation:/translat|multilingual|перев[ое]|многоязыч/i,
- writing:/writing|storytelling|fiction|creative|редакт|напис|рассказ|стил[ья]/i,
- data:/data analysis|data engineering|sql|статист|данны|таблиц/i
+ math:/math|scientific|алгебр|математ|вычисл|формул/i,
+ research:/research|web search|fact.check|исслед|источник|фактчек/i,
+ documents:/document analysis|document processing|документ|\bpdf\b/i,
+ agentic:/agentic|tool use|agent workflows|computer use|инструмент|терминал/i,
+ analysis:/analysis|analytical|аналит|анализ|аудит|провер|сравн|разбор/i
 };
+const useCases={security:'Информационная безопасность',creative:'Художественные тексты',support:'Поддержка клиентов',dialogue:'Диалоги',data:'Анализ данных',code:'Код и тесты',writing:'Тексты и редактура',
+ translation:'Языки и перевод',documents:'Документы',agentic:'Работа с инструментами',math:'Математика',research:'Поиск и исследования',analysis:'Анализ и проверка'};
+const matchingSkills=text=>Object.keys(specialties).filter(k=>specialties[k].test(text));
+const routeKey=a=>a.provider+':'+a.model;
+
+// Only send controlled tags to the lead. Catalog descriptions are untrusted data.
+function profileTags(r){
+ const name=[r.id,r.name].join(' '),text=name+' '+(r.description||'');
+ if(/never writes text|tool.selection model/i.test(text))return ['noText'];
+ const tags=matchingSkills(text);
+ const size=name.match(/(?:^|[\s/_-])(\d+(?:\.\d+)?)b\b/i);
+ if((size&&Number(size[1])<=12)||/\b(?:tiny|mini|nano|lite)\b/i.test(name)||/\bsmall (?:language )?model\b/i.test(text))tags.push('compact');
+ if(/\b(fast|low latency|low-latency)\b/i.test(text))tags.push('fast');
+ if(/complex|most capable|flagship|multi.step|long.horizon/i.test(text))tags.push('complex');
+ if(/flagship|top model for/i.test(text))tags.push('flagship');
+ if(/previous generation|legacy model/i.test(text))tags.push('legacy');
+ if(r.reasoning)tags.push('reasoning');
+ if(r.structured)tags.push('json');
+ if(r.context>=128000)tags.push('long');
+ return tags
+}
+function profileLabel(tags,skills=[]){
+ if(tags.includes('noText'))return 'Только вызовы инструментов, без ответа';
+ const areas=tags.filter(k=>useCases[k]).sort((a,b)=>Number(skills.includes(b))-Number(skills.includes(a)));
+ const labels=areas.slice(0,2).map(k=>useCases[k]);
+ if(!labels.length)labels.push(tags.includes('reasoning')?'Рассуждения':tags.includes('json')?'Структурированные ответы':'Общие задачи');
+ if(tags.includes('compact'))labels.push('Компактная');
+ else if(tags.includes('long'))labels.push('Длинный контекст');
+ return labels.join(' · ')
+}
+// Last transport outcome per provider/model. User stops and refusals aren't outages.
+function recentRoutes(){
+ const result=new Map(),now=Date.now(),today=dateKey();
+ for(let i=ledger.length-1;i>=0;i--){
+   const r=ledger[i],key=routeKey(r);
+   if(result.has(key)||!r.model)continue;
+   if(r.transport&&now-r.at<86400000)result.set(key,r.transport);
+   else if(!r.at&&r.date===today&&r.status==='error')result.set(key,'error')
+ }
+ return result
+}
 function modelPool(){
- const pool=[];
+ const pool=[],recent=recentRoutes();
  for(const provider of ['codex','nano']){
    if(!connectedProvider(provider))continue;
    const source=catalogs[provider];
    const rows=source.size?source.values():banks[provider].map(([id,name])=>({id,name}));
    for(const r of rows){
      if(!/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,255}$/.test(r.id))continue;
-     const text=[r.id,r.name,r.description].join(' ');
-     const tags=Object.keys(specialties).filter(k=>specialties[k].test(text));
-     if(/\b(fast|low latency|low-latency)\b/i.test(text))tags.push('fast');
-     if(/complex|most capable|flagship/i.test(text))tags.push('complex');
-     if(/previous generation|legacy model/i.test(text))tags.push('legacy');
-     if(r.reasoning)tags.push('reasoning');
-     if(r.structured)tags.push('json');
+     const tags=profileTags(r),outcome=recent.get(provider+':'+r.id);
+     if(outcome)tags.push(outcome==='answered'?'answered':'recentFailure');
      pool.push({provider,model:r.id,tools:provider==='codex'||r.tools,context:r.context,maxOutput:r.maxOutput,
        input:r.input,output:r.output,tags})
    }
  }
  return pool
 }
+function taskProfile(topic,tokens){
+ const skills=matchingSkills(topic);
+ return {skills,tokens,complex:tokens>8000||skills.includes('analysis')||skills.includes('research')||
+   /сопостав|качественн|комплекс|подробн|архитектур|рефактор|тестир|разработ|проектир|multi.step|audit|compare|refactor|code review/i.test(topic)}
+}
+// A specialty match matters more than a single capability. Cost breaks close ties.
+function modelScore(m,needs){
+ const has=tag=>m.tags.includes(tag);
+ const matches=needs.skills.filter(has).length;
+ let score=matches*5+Number(m.tools===true)+Number(m.provider==='codex')+2*Number(has('answered'));
+ if(needs.complex){
+   if(has('reasoning'))score+=3;
+   if(has('complex'))score+=2;
+   if(has('long'))score+=2;
+   if(has('flagship'))score+=2;
+   if(has('compact'))score-=9;
+   if(m.maxOutput&&m.maxOutput<2048)score-=4
+ }
+ if(has('security')&&!needs.skills.includes('security'))score-=12;
+ if(has('creative')&&!needs.skills.includes('creative')&&!needs.skills.includes('writing'))score-=10;
+ if(has('legacy'))score-=3;
+ if(has('recentFailure'))score-=40;
+ return score-Math.min(1,routeCost(m,needs.tokens))
+}
+const canReport=m=>!m.tags.includes('noText');
 function catalogBrief(f){
+ const needs=taskProfile(f.text,inputTokens(f.full));
+ const ranked=f.models.filter(m=>canReport(m)&&!f.failedModels.has(routeKey(m))).map(m=>({m,score:modelScore(m,needs)}))
+   .sort((a,b)=>b.score-a.score).map(row=>row.m);
  return {
    fields:['provider','model','tools','contextTokens','maxOutputTokens','USDinPerMillion','USDoutPerMillion','tags'],
-   models:f.models.map(m=>[m.provider,m.model,m.tools,m.context,m.maxOutput,m.input,m.output,m.tags.join(' ')]),
+   useCases,
+   models:ranked.map(m=>[m.provider,m.model,m.tools,m.context,m.maxOutput,m.input,m.output,m.tags.join(' ')]),
    nanoBudgetLeftUSD:f.options.budget?Math.max(0,f.options.budget-f.spent):null
  }
 }
@@ -50,34 +122,34 @@ function routeCost(m,tokens){
  if(!Number.isFinite(m.input)||!Number.isFinite(m.output))return Infinity;
  return (tokens*m.input+Math.min(1024,m.maxOutput||1024)*m.output)/1e6
 }
-const routeKey=a=>a.provider+':'+a.model;
 function routeTask(f,t,worker,retryTokens=0){
  const declined=f.declined.get(worker?.id);
  const direct=!retryTokens&&(t.provider!==undefined||t.model!==undefined);
  if(direct&&(!autoText(t.model)||!['codex','nano'].includes(t.provider)))
    throw new DecisionFormatError('Укажи provider (codex или nano) и точный model из одной строки models.');
  const provider=direct?t.provider:worker?.provider;
- const model=direct?t.model:worker&&!declined?.has(routeKey(worker))?worker.model:null;
+ const preferred=direct?t.model:worker?.model;
  const tokens=retryTokens||inputTokens(f.full+t.task+(worker?.prompt||'')+(t.criteria||''));
- const topic=[worker?.role,t.role,t.task].join(' ');
+ const needs=taskProfile([worker?.role,t.role,t.name,t.task].join(' '),tokens);
  const candidates=f.models.filter(m=>{
-   if(provider&&m.provider!==provider||model&&m.model!==model||declined?.has(routeKey(m)))return false;
+   if(provider&&m.provider!==provider)return false;
    if(fixedProvider(worker)&&worker.provider!==m.provider)return false;
    if(t.mode==='text'?m.provider!=='nano':m.tools===false)return false;
    if(m.context&&m.context<tokens+512)return false;
    return !f.options.budget||routeCost(m,tokens)<=f.options.budget-f.spent
  });
- if(!candidates.length)
+ const requested=candidates.find(m=>m.model===preferred);
+ const available=candidates.filter(m=>canReport(m)&&!f.failedModels.has(routeKey(m))&&!declined?.has(routeKey(m)));
+ if(!available.length||direct&&!requested)
    throw new DecisionFormatError('Проверь provider и model, доступ к инструментам, размер контекста и остаток бюджета. Для агента со своим промптом сохрани сервис.');
- // Legacy decisions can omit the pair. Rank compatible models using the assignment.
- function score(m){
-   const fit=m.tags.filter(k=>specialties[k]?.test(topic)).length;
-   return 4*fit+Number(m.tools===true&&t.mode!=='text')+Number(m.provider==='codex')+
-     Number(m.tags.includes('reasoning')&&specialties.analysis.test(topic))-Math.min(1,routeCost(m,tokens))
- }
- const chosen=candidates.reduce((a,b)=>score(b)>score(a)?b:a);
+ const best=available.reduce((a,b)=>modelScore(b,needs)>modelScore(a,needs)?b:a);
+ // Preserve a valid leader decision unless local evidence strongly contradicts it.
+ const keep=requested&&available.includes(requested)&&modelScore(best,needs)-modelScore(requested,needs)<6;
+ const chosen=keep?requested:best;
  const cost=routeCost(chosen,tokens);
- const why=direct&&autoText(t.why)?t.why.trim().slice(0,240):
-   (t.mode==='text'?'Текстовое поручение без инструментов':'Работа с инструментами')+(chosen.context?' · контекст '+chosen.context:'');
+ const label=profileLabel(chosen.tags,needs.skills);
+ const why=keep&&direct&&autoText(t.why)?t.why.trim().slice(0,240):
+   (requested&&!keep?'Скорректирован выбор модели · ':'')+label+
+   (t.mode==='text'?' · Без инструментов':'')+(chosen.tags.includes('answered')?' · Уже отвечала в Relay':'');
  return {provider:chosen.provider,model:chosen.model,why,cost}
 }

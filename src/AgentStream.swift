@@ -5,6 +5,17 @@ import Darwin
 // A terminal JSON event or process exit must not depend on every writer closing.
 enum StreamEnd: Equatable { case completed, failed, closed, silent, oversized }
 
+// Called only for unsuccessful runs. Keep provider/account errors terminal.
+func modelFailure(_ end:StreamEnd, warning:String) -> String? {
+    if end == .oversized { return nil }
+    if !warning.isEmpty {
+        if ["HTTP 502","HTTP 503","HTTP 504"].contains(where:warning.hasPrefix) { return "gateway" }
+        if warning.hasPrefix("NanoGPT не завершил ответ.") { return "incomplete" }
+        return nil
+    }
+    return end == .silent ? "timeout" : "incomplete"
+}
+
 struct AgentStream {
     var quietSeconds:TimeInterval=600
     var pollMs:Int32=250

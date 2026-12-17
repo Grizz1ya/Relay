@@ -79,9 +79,11 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
     func send(_ info:Obj) {
         web.callAsyncJavaScript("window.receive(data)",arguments:["data":info],in:nil,in:.page,completionHandler:nil)
     }
-    func emit(_ id:String,_ type:String,_ text:String="") {
+    func emit(_ id:String,_ type:String,_ text:String="",failure:String?=nil) {
         guard slots.ids.contains(id) else {return}
-        send(["type":type,"id":id,"text":text])
+        var event:Obj=["type":type,"id":id,"text":text]
+        event["failure"]=failure
+        send(event)
         if ["done","error","cancelled"].contains(type) {
             slots.release(id);children[id]=nil;job=nil
             replays.removeValue(forKey:id)?.stop()
@@ -252,7 +254,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
                 }
                 if now-self.nanoActivity>=600 {
                     self.job?.cancel()
-                    self.emit(id,"error","Нет событий от NanoGPT 10 минут. Запрос остановлен.")
+                    self.emit(id,"error","Нет событий от NanoGPT 10 минут. Запрос остановлен.",failure:"timeout")
                     return
                 }
             }
@@ -264,7 +266,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
             let status=(response as? HTTPURLResponse)?.statusCode ?? 0
             guard status==200 else {
                 let reason=[401:"Проверь API-ключ",403:"Нет доступа к модели",402:"Проверь баланс",429:"Лимит запросов",400:"Проверь размер контекста и модель",413:"Слишком большой запрос"][status] ?? "Запрос отклонён"
-                emit(id,"error","NanoGPT \(status) · "+reason);return
+                emit(id,"error","NanoGPT \(status) · "+reason,failure:[502,503,504].contains(status) ? "gateway" : nil);return
             }
             try Task.checkCancellation()
             nanoActivity=ProcessInfo.processInfo.systemUptime
@@ -300,7 +302,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
                 }
             }
             if !buf.isEmpty {emit(id,"delta",buf)}
-            if finished && received {emit(id,"done")} else {emit(id,"error","Поток остановлен или ответ пуст. Попробуй ещё раз.")}
+            if finished && received {emit(id,"done")} else {emit(id,"error","Поток остановлен или ответ пуст.",failure:"incomplete")}
         } catch {emit(id,"error",error.localizedDescription)}
     }
     func codex(_ b:Obj,_ id:String) {
@@ -381,15 +383,15 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
             let exitCode=stillRunning ? nil : proc.terminationStatus
             if stillRunning {stopRunner(proc)}
             let success=end == .completed && answered && (exitCode==nil || exitCode==0)
-            let fallback=run.service == .nano ? "Проверь ключ, баланс, ID модели и поддержку инструментов." : "Проверь вход ChatGPT и доступ к модели."
             let reason:String
             switch end {
-            case .silent:reason="Нет событий от Codex 10 минут. Запуск остановлен. Повторного запроса не было."
+            case .silent:reason="Нет событий от Codex 10 минут. Запуск остановлен."
             case .oversized:reason="Событие Codex превышает 32 МБ. Сократи объём вывода команды."
-            default:reason=warning.isEmpty ? "Codex не подтвердил завершение ответа. \(fallback)" : warning
+            default:reason=warning.isEmpty ? "Codex не подтвердил завершение ответа." : warning
             }
             let detail=run.service.name+" · "+reason
-            DispatchQueue.main.async {self.emit(id,success ? "done":"error",success ? "" : detail)}
+            let failure=success ? nil : modelFailure(end,warning:warning)
+            DispatchQueue.main.async {self.emit(id,success ? "done":"error",success ? "" : detail,failure:failure)}
         }
     }
 }

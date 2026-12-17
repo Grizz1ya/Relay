@@ -165,3 +165,12 @@ precondition(extended["secret"] == nil && modelRow(["id":"gone","available":fals
 let models=codexModelRows(Data(#"{"models":[{"slug":"x","visibility":"list","context_window":12000,"supported_reasoning_levels":[{}],"instructions":"private"}]}"#.utf8))
 precondition(models.first?["context"] as? Int == 12000 && models.first?["reasoning"] as? Bool == true && models.first?["instructions"] == nil)
 print("PASS: public routing metadata, disabled models and private fields.")
+
+precondition(modelFailure(.completed,warning:"") == "incomplete")
+precondition(modelFailure(.closed,warning:"") == "incomplete")
+precondition(modelFailure(.silent,warning:"") == "timeout")
+precondition(modelFailure(.failed,warning:"HTTP 502 · Шлюз NanoGPT не вернул ответ") == "gateway")
+precondition(modelFailure(.failed,warning:"HTTP 401") == nil)
+precondition(modelFailure(.failed,warning:"Недостаточно средств") == nil)
+precondition(modelFailure(.oversized,warning:"") == nil)
+print("PASS: missing completion, timeout and gateway distinguished from credentials and oversized output.")
