@@ -1,0 +1,50 @@
+module.exports=({assert,run,requests,els,click,load,w})=>{
+ const start=()=>{
+   load({version:6,chats:[run('fresh()')]})
+   w.receive({type:'config',cli:true,auth:'ChatGPT',key:false})
+   w.receive({type:'codexCatalog',rows:[{id:'gpt-6.3-astra'}]})
+   els.question.value='Проверь файлы';click('send')
+   return requests.findLast(r=>r.action==='agent').id
+ }
+ const send=(id,value)=>{
+   w.receive({type:'message',id,text:typeof value==='string'?value:JSON.stringify(value)})
+   w.receive({type:'done',id})
+ }
+ const cmd="/bin/zsh -lc 'git diff --stat'"
+ const event=(id,item,code,preview)=>w.receive({id,type:'log',text:(code==null?'Запуск':'Выход '+code)+' · '+cmd,command:{id:item,state:code==null?'running':code?'failed':'done',code},preview})
+ const n=()=>run('chat.log.filter(e=>e.command).length')
+ const lead=start()
+ send(lead,{action:'delegate',review:'Проверка',tasks:['Маша','Саша'].map(name=>({name,role:'Аналитик',task:'Проверь файлы'}))})
+ const [a,b]=requests.filter(r=>r.action==='agent').slice(-2)
+ event(a.id,'x');event(a.id,'y');event(b.id,'x')
+ assert.equal(n(),3)
+ assert.match(els.events.innerHTML,/Выполняется/)
+ event(b.id,'x',1,'<danger>')
+ event(a.id,'y',0,'SECOND')
+ event(a.id,'x',0,'FIRST')
+ assert.equal(n(),3)
+ assert.deepEqual([...run('chat.log.filter(e=>e.command).map(e=>e.command.code)')],[0,0,1])
+ assert.match(els.events.innerHTML,/git diff --stat/)
+ assert.doesNotMatch(els.events.innerHTML,/\/bin\/zsh|<danger>/)
+ click('output',null,run('chat.log.findIndex(e=>e.command?.code===1)'))
+ assert.match(els.inside.innerHTML,/&lt;danger&gt;/)
+ click('close')
+ run('save()')
+ assert.doesNotMatch(JSON.stringify(requests.at(-1).state),/danger|FIRST|SECOND/)
+ send(a.id,'Готово');send(b.id,'Проверено')
+ const review=JSON.parse(requests.findLast(r=>r.action==='agent').prompt.split('Данные команды Relay:\n').at(-1))
+ assert.equal(review.currentReports[0].events.length,2)
+ click('send')
+ const next=start()
+ event(next,'x')
+ run('save()')
+ const saved=requests.at(-1).state
+ click('send')
+ assert.equal(run('chat.log.find(e=>e.command).command.state'),'stopped')
+ load(saved)
+ assert.equal(run('chat.log.find(e=>e.command).command.state'),'stopped')
+ const legacy=['Запуск','Выход 0','Запуск','Выход 2'].map(x=>({text:x+' · ls',agent:'one',taskId:'t',time:'10:45:00'}))
+ load({version:6,chats:[{...run('fresh()'),log:legacy}]})
+ assert.equal(n(),2)
+ console.log('PASS: one command per execution, parallel IDs, outputs, proof, cancellation and legacy logs.')
+}

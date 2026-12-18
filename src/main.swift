@@ -353,7 +353,9 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
                     if let phase {DispatchQueue.main.async {self.emit(id,"phase",phase)}}
                     return
                 }
-                let text=safeOutput(raw,secret:secret)
+                let command=commandInfo(obj,secret:secret)
+                let cleaned=safeOutput(raw,secret:secret)
+                let text=command == nil ? cleaned : String(cleaned.prefix(390))
                 if type=="warning" {
                     warning=String((run.service == .nano ? nanoErrorMessage(text) : text).prefix(600))
                     let retry=text.lowercased().contains("reconnect") || text.lowercased().contains("retry")
@@ -368,6 +370,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
                         guard self.slots.ids.contains(id) else {return}
                         var entry:Obj=["type":"log","id":id,"text":text,"phase":phase ?? "Событие Codex"]
                         entry["preview"]=preview
+                        entry["command"]=command
                         self.send(entry)
                     }
                 } else { DispatchQueue.main.async {self.emit(id,type,text)} }

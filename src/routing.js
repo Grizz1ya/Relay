@@ -3,7 +3,7 @@ const catalogs={codex:new Map(),nano:new Map()};
 const connectedProvider=p=>p==='codex'?cfg.auth==='ChatGPT':p==='nano'&&cfg.key;
 const routeLabel=a=>providers[a.provider]+' · '+modelTitle(a);
 function fixedProvider(a){
- return !!a?.prompt&&!roleLibrary.some(r=>r.id===a.preset&&r.prompt===a.prompt)
+ return !!a?.prompt&&a.prompt!==rolePrompt(a.role)&&!roleLibrary.some(r=>r.id===a.preset&&r.prompt===a.prompt)
 }
 const specialties={
  security:/security research|cybersecurity|vulnerability analysis|уязвимост|безопасност/i,

@@ -46,8 +46,11 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(plain.folder,undefined)
  assert.doesNotMatch(JSON.stringify(plain.messages),/codex report/)
  assert.equal(run('chat.agents[0].model'),first.model)
+ assert.equal(run('chat.agents[2].role'),'Переводчик')
+ assert.match(plain.messages[0].content,/перевод по оригиналу/)
  send('перевод')
- send({action:'finish',review:'OK',answer:'Готово',checks:[{agent:1,pass:true,reason:'OK'}]})
+ send({action:'finish',review:'OK',answer:'Готово',checks:[{agent:3,pass:true,reason:'OK'}]})
+ assert.equal(run('chat.msgs.at(-1).text'),'Готово')
  assert.equal(run('busy'),null)
  for(const bad of [{model:'missing'},{model:'shared',mode:'work'},{model:'shared',mode:'read'}]){
   start()

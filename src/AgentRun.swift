@@ -148,15 +148,31 @@ func eventText(_ e:Obj) -> (String,String)? {
         let label=item["status"] as? String=="failed" ? "Ошибка правки" : "Изменены файлы"
         return ("log",label+" · " + files.joined(separator:", "))
     case "command_execution":
+        guard kind=="item.started" || kind=="item.completed" else {return nil}
         let code = item["exit_code"] as? Int
         let prefix = kind == "item.started" ? "Запуск" : "Выход \(code.map(String.init) ?? "—")"
-        return ("log",prefix + " · " + String((item["command"] as? String ?? "").prefix(380)))
+        return ("log",prefix + " · " + (item["command"] as? String ?? ""))
     case "mcp_tool_call" where kind == "item.started", "web_search" where kind == "item.started":
         return ("log",item["tool"] as? String ?? "Поиск")
     default: return nil
     }
 }
 
+
+// Command IDs are scoped to one Codex run. Never forward the raw CLI item.
+func commandInfo(_ event:Obj,secret:String) -> Obj? {
+    guard let item=event["item"] as? Obj,item["type"] as? String=="command_execution" else {return nil}
+    let line=safeOutput(item["command"] as? String ?? "",secret:secret)
+    var info:Obj=["state":"running","line":line.count>16000 ? String(line.prefix(16000))+"…" : line]
+    info["id"]=item["id"] as? String
+    if event["type"] as? String=="item.completed" {
+        let code=item["exit_code"] as? Int
+        info["code"]=code
+        if item["status"] as? String=="failed" {info["state"]="failed"}
+        else {info["state"]=code.map{$0==0 ? "done" : "failed"} ?? "unknown"}
+    }
+    return info
+}
 
 func commandPreview(_ e:Obj,secret:String) -> String? {
     guard e["type"] as? String=="item.completed",let item=e["item"] as? Obj,

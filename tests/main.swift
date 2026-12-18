@@ -25,7 +25,6 @@ printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":88,"output_toke
 """.write(to:stub,atomically:true,encoding:.utf8)
 try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:stub.path)
 let file = root.appendingPathComponent("sample.txt")
-try "before\n".write(to:file,atomically:true,encoding:.utf8)
 var body:Obj = ["folder":root.path,"additional":[extra.path,root.path],"system":"demo \"\nrole","prompt":"relay-test","provider":"nano","permission":"project","model":"deepseek/test:thinking"]
 for provider in ["codex","nano"] {
     for mode in [CodexAccess.read,.project,.full] {
@@ -46,6 +45,7 @@ for provider in ["codex","nano"] {
             precondition(summaries.isEmpty)
         }
         precondition(args[args.firstIndex(of:"--sandbox")!+1]==mode.sandbox)
+        precondition(String(decoding:run.input,as:UTF8.self).contains(mode.instruction))
         precondition(args.contains("--add-dir") == (mode == .project))
         precondition(args.contains(extra.path) == (mode == .project))
         precondition(run.extra.count==1 && run.folder.path==root.path)
@@ -60,8 +60,8 @@ for provider in ["codex","nano"] {
         }else{
             precondition(proc.environment?[AgentRun.credential]==nil && !args.joined().contains("relay_nano"))
         }
-        // Only the project-mode mock touches a file in our disposable directory.
-        if provider=="nano" && mode == .project {
+        if provider=="nano" && mode != .read {
+            try "before\n".write(to:file,atomically:true,encoding:.utf8)
             let input=Pipe(),output=Pipe()
             proc.standardInput=input
             proc.standardOutput=output
@@ -176,3 +176,11 @@ precondition(modelFailure(.failed,warning:"HTTP 401") == nil)
 precondition(modelFailure(.failed,warning:"Недостаточно средств") == nil)
 precondition(modelFailure(.oversized,warning:"") == nil)
 print("PASS: missing completion, timeout and gateway distinguished from credentials and oversized output.")
+
+let commandItem:Obj=["id":"item_3","type":"command_execution","command":"printf test-only","exit_code":1,"aggregated_output":"private"]
+let started=commandInfo(["type":"item.started","item":commandItem],secret:"test-only")!
+let completed=commandInfo(["type":"item.completed","item":commandItem],secret:"test-only")!
+precondition(started["state"] as? String=="running" && started["code"]==nil)
+precondition(completed["id"] as? String=="item_3" && completed["state"] as? String=="failed" && completed["code"] as? Int==1)
+precondition(completed["line"] as? String=="printf [скрыто]" && completed["aggregated_output"]==nil)
+print("PASS: command lifecycle, exit status, secret masking and no embedded output.")

@@ -49,21 +49,106 @@ function panel(){
  }).join('');
  renderLog()
 }
+const commandLines=new WeakMap();
+function commandLine(text){
+ return text.replace(/^(?:Запуск|Выход (?:-?\d+|—)|Прервано) · /,'')
+}
+function commandTitle(line){
+ // Hide only the outer shell invocation. The inspector retains the original.
+ const inner=line.trim().replace(/^(?:\/\S+\/)?(?:ba|z|fi)?sh\s+-[il]*c\s+(['"])([\s\S]*)\1$/,'$2');
+ return inner.replace(/\s+/g,' ').trim()||'Команда'
+}
+function commandStatus(c){
+ if(c.state==='running')return 'Выполняется';
+ if(c.state==='stopped')return 'Прервано';
+ if(c.state==='failed')return c.code==null?'Ошибка':'Код '+c.code;
+ return c.state==='done'?'Готово':'Код неизвестен'
+}
+function stopCommand(e){
+ e.command.state='stopped';
+ e.text='Прервано · '+commandLine(e.text)
+}
+function closeCommands(run){
+ for(const e of run.commands?.values()||[])stopCommand(e);
+ run.commands?.clear()
+}
+// Older sessions stored separate start/exit records without an item ID.
+function restoreLog(entries){
+ const log=[],pending=new Map();
+ for(const e of entries){
+   if(e.command?.state==='running')stopCommand(e);
+   const match=!e.command&&/^(?:(.+?) · )?(Запуск|Выход (-?\d+|—)) · ([\s\S]*)$/.exec(e.text);
+   if(!match){log.push(e);continue}
+   const [,name,status,exit,line]=match;
+   if(name)e.name=name;
+   e.text=status+' · '+line;
+   const key=JSON.stringify([e.taskId,e.agent,line]);
+   if(!exit){
+     e.command={state:'running'};
+     const queue=pending.get(key)||[];
+     queue.push(e);pending.set(key,queue);log.push(e)
+   }else{
+     const code=Number(exit),prior=pending.get(key)?.shift();
+     e.command=Number.isInteger(code)?{state:code?'failed':'done',code}:{state:'unknown'};
+     if(prior)Object.assign(prior,{text:e.text,command:e.command});else log.push(e)
+   }
+ }
+ for(const queue of pending.values())for(const e of queue)stopCommand(e);
+ return log
+}
+function commandRow(e,i){
+ const c=e.command,state=['running','done','failed','stopped'].includes(c.state)?c.state:'unknown';
+ const label=commandStatus(c),line=commandTitle(commandLines.get(e)||commandLine(e.text)).slice(0,380);
+ const action=previews.has(e)?'Показать вывод':'Показать команду';
+ const mark=state==='done'?'check':state==='failed'||state==='stopped'?'x':'terminal';
+ return '<button class="commandRow '+state+'" data-act="output" data-i="'+i+'" aria-label="'+esc([action,e.name,label,line].join(' · '))+'">'+
+   '<i class="eventMark">'+icon(mark)+'</i><span class="commandMeta"><strong>'+esc(e.name||byId(e.agent)?.name||'Команда')+'</strong><span>'+esc(label)+'</span></span>'+
+   '<span class="commandCode">'+icon('terminal')+'<code>'+esc(line)+'</code>'+icon('down')+'</span></button>'
+}
 function renderLog(){
  const box=$('events'),near=box.scrollHeight-box.scrollTop-box.clientHeight<70;
  box.innerHTML=chat.log.map((e,i)=>{
    if(inspected&&e.agent!==inspected)return '';
    const fresh=!seenEvents.has(e)&&e===chat.log.at(-1)&&busy;
    seenEvents.add(e);
-   return '<div class="event'+(fresh?' fresh':'')+'">'+esc(e.text)+(previews.has(e)?'<button class="link output" data-act="output" data-i="'+i+'">Показать вывод</button>':'')+'<small>'+esc(e.time)+'</small></div>'
+   const start='<div class="event'+(fresh?' fresh':'')+'">';
+   if(e.command)return start+commandRow(e,i)+'</div>';
+   const split=e.text.indexOf(' · ');
+   const title=split<0?e.text:e.text.slice(0,split);
+   const detail=split<0?'':e.text.slice(split+3);
+   const long=detail.length>60||detail.includes('\n');
+   return start+'<div class="eventHead"><strong>'+esc(title)+'</strong><time>'+esc(e.time)+'</time></div>'+
+     (long?'<button class="eventMore" data-act="output" data-i="'+i+'"><span>'+esc(detail)+'</span>'+icon('down')+'</button>':
+     detail?'<div class="eventDetail">'+esc(detail)+'</div>':'')+
+     (previews.has(e)?'<button class="link output" data-act="output" data-i="'+i+'">Показать вывод</button>':'')+'</div>'
  }).join('')||'<div class="empty">Здесь появятся поручения, команды и результаты проверок.</div>';
  if(near)box.scrollTop=box.scrollHeight
 }
-function log(job,agent,text,preview){
+function showEvent(e){
+ if(!e)return;
+ const c=e.command;
+ const heading=c?[e.name,commandStatus(c),e.time].filter(Boolean).join(' · '):e.time;
+ const text=c?commandLines.get(e)||commandLine(e.text):e.text;
+ const output=previews.has(e)?'<h3>Вывод</h3><pre>'+esc(previews.get(e))+'</pre>':'';
+ modal(c?'Команда':'Ход работы','<p>'+esc(heading)+'</p>'+(c?'<pre>'+esc(text)+'</pre>':'<p>'+esc(text)+'</p>')+output,'commandOutput')
+}
+function log(job,agent,text,preview,command,run){
  const c=job.flow.chat;
- const event={text,agent:agent.id,taskId:job.flow.taskId,time:new Date().toLocaleTimeString('ru-RU')};
+ const key=command&&(command.id||commandLine(text));
+ const commands=command&&(run.commands??=new Map());
+ let event=commands?.get(key);
+ if(!event){
+   event={agent:agent.id,name:agent.name,taskId:job.flow.taskId,time:new Date().toLocaleTimeString('ru-RU')};
+   c.log.push(event);if(c.log.length>350)c.log.shift()
+ }
+ if(command?.state==='running')commands.set(key,event);
+ else commands?.delete(key);
+ event.text=text;
+ if(command){
+   event.command={state:command.state,code:command.code};
+   if(command.line)commandLines.set(event,command.line)
+ }
  if(preview)previews.set(event,preview);
- c.log.push(event);if(c.log.length>350)c.log.shift();
  job.dirty=true;
  if(c!==chat)return;
  if(!window.requestAnimationFrame)return renderLog();
