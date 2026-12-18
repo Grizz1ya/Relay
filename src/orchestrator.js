@@ -37,17 +37,24 @@ function validateTurn(d,f){
    throw new DecisionFormatError('Проверь доступ текущего запроса. Для реализации изменений назначь mode=work. Ограничения отдельного читателя не относятся ко всему чату.')
 }
 const autoText=x=>typeof x==='string'&&!!x.trim();
+const agentNameKey=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
+const canAssign=(a,i,t,reserved)=>!reserved.has(i+1)&&(!fixedProvider(a)||!t.provider||a.provider===t.provider);
 function recruit(f,task,created){
- if(!autoText(task.name)||task.name.length>42||!autoText(task.role)||task.role.length>160)throw Error('Руководитель указал недоступную модель или неверную роль.');
- const name=task.name.trim(),role=task.role.trim();
- if([...f.chat.agents,...created].some(a=>a.name.toLowerCase()===name.toLowerCase()))throw Error('Имя агента уже занято. Используй его номер.');
+ if(!autoText(task.name)||task.name.trim().length>42||!autoText(task.role)||task.role.length>160)throw new DecisionFormatError('Для нового агента укажи имя до 42 символов и роль до 160 символов.');
+ const base=task.name.trim(),role=task.role.trim();
+ const names=new Set([...f.chat.agents,...created].map(a=>agentNameKey(a.name)));
+ let name=base;
+ for(let i=2;names.has(agentNameKey(name));i++){
+   const suffix=' '+i;
+   name=base.slice(0,42-suffix.length).trimEnd()+suffix
+ }
  const preset=roleLibrary.find(p=>p.role===role);
  created.push({id:uid(),name,role,provider:task.provider,model:task.model,
    preset:preset?.id||'',prompt:rolePrompt(role)});
  return f.workers.length+created.length
 }
 // A model can change between assignments. A specialist's purpose cannot.
-function fitAssignment(f,t,reserved,created){
+function fitAssignment(f,t,reserved){
  if(f.explicit)return;
  if(t.role!=null&&(!autoText(t.role)||t.role.length>160))
    throw new DecisionFormatError('Укажи краткую специализацию исполнителя в role.');
@@ -73,15 +80,11 @@ function fitAssignment(f,t,reserved,created){
  }
  const fits=a=>needed?roleCovers(roleProfile(a.role)?.id,needed):a.role?.toLowerCase()===role.toLowerCase();
  if(fits(current))return;
- const match=f.workers.findIndex((a,i)=>!reserved.has(i+1)&&fits(a)&&
-   (!fixedProvider(a)||!t.provider||a.provider===t.provider));
+ const match=f.workers.findIndex((a,i)=>canAssign(a,i,t,reserved)&&fits(a));
  t.role=role;
  if(match>=0){t.agent=match+1;return}
  delete t.agent;
- const base=role.slice(0,36);
- const names=new Set([...f.chat.agents,...created].map(a=>a.name.toLowerCase()));
- t.name=base;
- for(let i=2;names.has(t.name.toLowerCase());i++)t.name=base+' '+i
+ t.name=role.slice(0,42)
 }
 const unavailable=report=>report.status==='refused'||report.status==='failed';
 function decodeDecision(raw,f){
@@ -125,7 +128,13 @@ function decodeDecision(raw,f){
         !autoText(t.task)||!['read','work','text'].includes(t.mode))throw Error('Проверь назначения руководителя. Исполнитель или тип работы недоступен.');
      if(f.permission==='plain'&&t.mode!=='text')throw new DecisionFormatError('Без Codex CLI разрешены только текстовые поручения mode=text.');
      if(t.mode==='work'&&f.permission==='read')throw Error('Нужны дополнительные права. Доступ чата остаётся только для чтения.');
-     if(!checks.some(c=>!c.pass&&c.agent===t.agent))fitAssignment(f,t,reserved,created);
+     // A planner may refer to a returning specialist by name instead of number.
+     if(t.agent==null&&autoText(t.name)){
+       const key=agentNameKey(t.name);
+       const match=f.workers.findIndex((a,i)=>agentNameKey(a.name)===key&&canAssign(a,i,t,reserved));
+       if(match>=0)t.agent=match+1
+     }
+     if(!checks.some(c=>!c.pass&&c.agent===t.agent))fitAssignment(f,t,reserved);
      const worker=f.workers[t.agent-1];
      if(worker&&t.model===undefined&&t.provider===undefined&&f.explicit&&!f.declined.has(worker.id)&&!f.failedModels.has(routeKey(worker))){
        t.model=worker.model;t.provider=worker.provider

@@ -3,16 +3,17 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const person=(name,role,prompt='')=>({name,role,provider:'codex',model:'gpt-6.3-astra',id:name,prompt})
  const editor=person('Лев','Редактор текстов','PRIVATE_INSTRUCTIONS')
  const dev=person('Макс','Фронтенд-разработчик')
- const start=(agents,msgs=[])=>{
+ const start=(agents,msgs=[],nano=false)=>{
    load({version:6,chats:[{...run('fresh()'),agents,msgs,access:'full'}]})
-   w.receive({type:'config',cli:true,auth:'ChatGPT',key:false})
+   w.receive({type:'config',cli:true,auth:'ChatGPT',key:nano})
+   if(nano)w.receive({type:'catalog',rows:[{id:'other',tools:true}]})
    w.receive({type:'codexCatalog',rows:[{id:'gpt-6.3-astra'}]})
    els.question.value='Исправь вёрстку кнопок на странице';click('send')
    return last()
  }
- const plan=t=>{
+ const plan=(...tasks)=>{
    const id=last().id
-   w.receive({id,type:'message',text:JSON.stringify({action:'delegate',review:'Проверь',tasks:[t]})})
+   w.receive({id,type:'message',text:JSON.stringify({action:'delegate',review:'Проверь',tasks})})
    w.receive({id,type:'done'})
  }
  const task={agent:1,task:'Исправь CSS кнопки и адаптивную вёрстку',mode:'work',provider:'codex',model:'gpt-6.3-astra'}
@@ -57,6 +58,32 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  plan({agent:1,role:'Редактор',task:'Отредактируй текст'})
  assert.match(last().system,/PRIVATE_INSTRUCTIONS/)
  assert.equal(run('chat.agents.length'),1)
+ click('send')
+ const edit={name:'Лев',role:'Редактор',task:'Отредактируй текст'}
+ start([editor])
+ plan({...edit,name:'  лЕВ '})
+ assert.equal(run('chat.msgs.at(-1).a'),editor.id)
+ assert.match(last().system,/PRIVATE_INSTRUCTIONS/)
+ assert.equal(run('chat.agents.length'),1)
+ click('send')
+ start([editor,dev])
+ plan({...task,agent:undefined,name:'Лев',role:dev.role})
+ assert.equal(run('chat.msgs.at(-1).a'),dev.id)
+ assert.doesNotMatch(last().system,/PRIVATE_INSTRUCTIONS/)
+ click('send')
+ // Keep an explicit assignment reserved even if it comes last in the plan.
+ start([editor,person('Лев 2','Аудитор')])
+ plan({...edit,role:'Переводчик',task:'Переведи статью'},edit,{agent:1,role:'Редактор',task:'Проверь заголовок'})
+ assert.deepEqual(Array.from(run('chat.agents'),a=>a.name),['Лев','Лев 2','Лев 3','Лев 4'])
+ assert.equal(run('chat.msgs.at(-1).a'),editor.id)
+ assert.equal(run('chat.agents[0].prompt'),editor.prompt)
+ assert.doesNotMatch(run('chat.agents[2].prompt'),/PRIVATE_INSTRUCTIONS/)
+ click('send')
+ start([editor],[],true)
+ plan({...edit,provider:'nano',model:'other'})
+ assert.equal(last().provider,'nano')
+ assert.equal(run('chat.agents[1].name'),'Лев 2')
+ assert.doesNotMatch(last().system,/PRIVATE_INSTRUCTIONS/)
  click('send')
  start([])
  plan({name:'Мира',role:'Сомелье',task:'Сравнить сорта винограда'})

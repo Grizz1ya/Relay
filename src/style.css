@@ -28,7 +28,9 @@ kbd{font:12px -apple-system,sans-serif;color:var(--lite)}
 #chats{margin-bottom:10px}
 .hist{display:flex;border-radius:9px;align-items:center;margin-bottom:3px}
 .hist.active,.hist:hover{background:#ffffff0b}
-.hist button:first-child{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;display:block;padding:10px;font-size:13px;color:#dcdee3}
+.hist button:first-child{min-width:0;flex:1;justify-content:start;gap:0;text-align:left;padding:10px;font-size:13px;color:#dcdee3}
+.chatTitle{min-width:0;overflow:hidden}
+.chatTitle span{display:block;overflow:hidden;text-overflow:ellipsis}
 .hist button:last-child{display:none;color:var(--muted)}
 .hist:hover button:last-child,.hist.active button:last-child{display:flex}
 .hist svg{width:14px}
@@ -367,6 +369,7 @@ summary{cursor:pointer;user-select:none;-webkit-user-select:none}
 :is(.failed,.revision) .stepMark{background:#413026}
 .progress+.problem{margin:-14px 0 22px;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){
+ .hist:hover .chatTitle .marquee{overflow:visible;animation:scrollTitle max(1.6s,calc(var(--travel)*30ms)) linear .35s infinite alternate}
  .working .stepMark{animation:spin 1s linear infinite}
  .step.fresh .transfer{animation:passTask .55s cubic-bezier(.16,1,.3,1)}
  .step.fresh.complete .stepMark svg{stroke-dasharray:24;animation:markDone .4s ease-out}
@@ -376,6 +379,7 @@ summary{cursor:pointer;user-select:none;-webkit-user-select:none}
  #send{transition:background .15s,transform .12s}
  #send:active{transform:scale(.91)}
 }
+@keyframes scrollTitle{0%{transform:none}92%,100%{transform:translateX(calc(var(--travel)*-1px))}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes passTask{from{transform:translateX(-8px);clip-path:inset(0 95% 0 0)}to{transform:none;clip-path:inset(0)}}
 @keyframes markDone{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}

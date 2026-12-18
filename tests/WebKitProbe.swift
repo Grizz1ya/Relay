@@ -48,8 +48,14 @@ class Probe:NSObject, WKScriptMessageHandler, WKNavigationDelegate {
           if(chat===c||busy||!c.unread||jobs.size)throw Error('routing');
           navigate('chat',c.id);
           if(!document.querySelector('.content table')||!document.querySelector('.content ul'))throw Error('markdown');
+          c.access='full';
+          c.title='Очень длинное название диалога для проверки прокрутки в боковой панели';
           document.querySelector('#feed [data-act="branch"]').click()
           if(chat===c||busy||chat.msgs.at(-1)===c.msgs.at(-1)||selected().model!=='test-id'||!document.querySelector('.content table'))throw Error('branch')
+          if($('modal').open||accessFor()!=='full'||!$('permissions').innerText.includes('Полный доступ'))throw Error('branch access')
+          const row=document.querySelector('.hist.active')
+          row.dispatchEvent(new Event('pointerenter'))
+          if(!row.querySelector('.chatTitle .marquee'))throw Error('long chat title')
           document.querySelector('[data-act="branchSource"]').click()
           if(chat!==c)throw Error('branch origin')
           return 'PASS: WebKit, native bridge, dynamic specialist, background verification, Markdown and branching'

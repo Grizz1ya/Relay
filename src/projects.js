@@ -21,10 +21,23 @@ function restoreProjects(state){
  }
  for(const r of ledger)if(r.project===undefined)r.project=chats.find(c=>c.id===r.chat)?.projectId||''
 }
+function scrollChatTitle({target}){
+ if(!target.matches('.hist'))return;
+ const label=target.querySelector('.chatTitle span');
+ const distance=label.scrollWidth-label.clientWidth;
+ label.classList.toggle('marquee',distance>0);
+ label.style.setProperty('--travel',distance)
+}
 function list(){
  const q=$('search').value.toLowerCase().trim();
  function rows(cs){
-  return cs.map(c=>`<div class="hist ${c===chat?'active':''}"><button data-act="chat" data-id="${esc(c.id)}" title="${esc(c.title)}">${jobs.has(c)?'<i class="dot busy" title="В работе"></i>':c.unread?'<i class="dot on" title="Новый результат"></i>':''}${esc(c.title)}</button><button data-act="rename" data-id="${esc(c.id)}" title="Настройки чата">${icon('sliders')}</button></div>`).join('')
+  return cs.map(c=>`<div class="hist ${c===chat?'active':''}">
+    <button data-act="chat" data-id="${esc(c.id)}" title="${esc(c.title)}">
+      ${jobs.has(c)?'<i class="dot busy" title="В работе"></i>':c.unread?'<i class="dot on" title="Новый результат"></i>':''}
+      <span class="chatTitle"><span>${esc(c.title)}</span></span>
+    </button>
+    <button data-act="rename" data-id="${esc(c.id)}" title="Настройки чата">${icon('sliders')}</button>
+  </div>`).join('')
  }
  const groups=projects.map(p=>{
    const all=chats.filter(c=>c.projectId===p.id);

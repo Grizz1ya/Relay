@@ -33,7 +33,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const fork=run('chat')
  assert.notEqual(fork.id,c.id)
  assert.equal(fork.projectId,'p')
- assert.equal(fork.access,'read')
+ assert.equal(fork.access,'full')
  assert.equal(fork.teamSettings.rounds,2)
  assert.equal(run('selected().model'),'first')
  assert.equal(run('newChatChoice.model'),'second')
@@ -54,6 +54,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(els.question.value,c.draft)
  load(saved)
  const follow=ask('Уточни детали')
+ assert.equal(follow.permission,'full')
  assert.equal(follow.folder,'/tmp/test')
  const ctx=JSON.parse(follow.prompt.split('Данные команды Relay:\n').at(-1))
  assert.deepEqual(ctx.priorConversation.map(m=>m.text),['Начало','Ранний ответ','Детали','Выбранный ответ'])
@@ -61,6 +62,10 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  send(follow,{action:'answer',review:'ok',answer:'Новый результат'})
  assert.equal(run('chats[1].msgs.length'),6)
  click('branch',null,'5')
+ assert.equal(run('accessFor()'),'full')
+ click('permission','read')
+ assert.equal(run('accessFor()'),'read')
+ assert.equal(run('chats[1].access'),'full')
  assert.equal(run('chats.length'),3)
  assert.equal(run('chat.msgs.at(-1).text'),'Новый результат')
  click('confirm',fork.id)
@@ -81,6 +86,8 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  click('branch',null,String(active))
  assert.equal(run('chat'),owner)
  click('branch',null,String(index))
+ assert.equal(b.permission,'read')
+ assert.equal(run('accessFor()'),'full')
  assert.equal(run('busy'),null)
  assert.equal(run('jobs.size'),1)
  assert.equal(run('inspected'),null)
@@ -100,6 +107,25 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.match(followWorker.prompt,/Отчёт Петра/)
  assert.doesNotMatch(followWorker.prompt,/Ответ Анны|Сводка/)
  click('send')
+ for(const mode of ['project','read','ask']){
+   c.access=mode
+   setup()
+   click('branch',null,'3')
+   assert.equal(run('accessFor()'),mode)
+   const before=jobs().length
+   ask('Продолжай')
+   if(mode==='ask'){
+     assert.equal(jobs().length,before)
+     click('approveTask','project')
+   }
+   assert.equal(latest().permission,mode==='ask'?'project':mode)
+   assert.equal(run('accessFor()'),mode)
+   click('send')
+ }
+ c.access='full'
+ setup()
+ click('new')
+ assert.equal(run('accessFor()'),'read')
  // A long answer must not silently turn the first follow-up into an empty history.
  const long='A'.repeat(100001)+'END_OF_REPLY'
  c.msgs=[user('Обзор','long'),answer(long,'long')]

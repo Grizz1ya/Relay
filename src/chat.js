@@ -165,7 +165,7 @@ function navigate(act,id){
  else newIn(act==='newIn'?id:'')
 }
 // A branch is a standalone conversation. Keep references to the parent for
-// navigation only. Never attach a running job, draft, permissions or billing.
+// navigation only. Never attach a running job, draft, one-off grants or billing.
 function canBranch(m){
  return !!m&&m.a!=='user'&&!m.pending&&!m.err&&!!m.text.trim()&&(!m.internal||!!m.assignment)
 }
@@ -173,6 +173,7 @@ function branchChat(index){
  const answer=chat.msgs[index];
  if(!canBranch(answer))return;
  const next=fresh(chat.projectId);
+ next.access=accessFor(chat);
  const base=(chat.title||'Новый чат').replace(/^Ветка(?: \d+)? · /,'');
  const titles=new Set(chats.map(c=>c.title));
  next.title=('Ветка · '+base).slice(0,80);
@@ -722,6 +723,7 @@ document.addEventListener('click',e=>{
 });
 $('question').oninput=()=>{resize();chat.draft=$('question').value;clearTimeout(draftTimer);draftTimer=setTimeout(()=>{save();list()},260)};
 $('search').oninput=list;
+$('chats').addEventListener('pointerenter',scrollChatTitle,true);
 document.addEventListener('keydown',e=>{
  if($('modal').open||document.body.inert)return;
  if(e.key==='Escape'){if(!$('modes').hidden)$('mode').focus();hideModes();hidePermissions();if(inspected)inspectAgent(null)}
