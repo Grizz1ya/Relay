@@ -21,6 +21,11 @@ final class NanoReplay: @unchecked Sendable {
     private var connections=[NWConnection]()
     private var inFlight=false
     private var stopped=false
+    // Read from the CLI completion handler. CLI error strings may be wrapped,
+    // localized or omitted, so retain the provider's error class per process.
+    private var rejected=false
+    var rejectedToolHistory:Bool {queue.sync {rejected}}
+    static let historyError="NanoGPT отклонил историю инструментов модели (missing_tool_call_reasoning)."
     private var history=[Obj]()
     private var pending=Set<String>()
     let token=UUID().uuidString
@@ -136,6 +141,7 @@ final class NanoReplay: @unchecked Sendable {
     }
 
     private func forward(_ c:NWConnection,_ data:Data){
+        guard !rejected else {fail(c,Self.historyError);return}
         guard !inFlight,var body=try? JSONSerialization.jsonObject(with:data) as? Obj,
               body["model"] as? String==model,let items=body["input"] as? [Obj] else {
             fail(c,"Неверный запрос к NanoGPT.");return
@@ -224,8 +230,9 @@ final class NanoReplay: @unchecked Sendable {
         }
         let json=try? JSONSerialization.jsonObject(with:data) as? Obj
         let error=json?["error"] as? Obj
-        if error?["code"] as? String=="missing_tool_call_reasoning" {
-            return "NanoGPT не принял историю инструментов этой модели. Проверь выполненные действия перед повтором и выбери другую модель."
+        if (status==400 || status==422), (error?["code"] ?? json?["code"]) as? String=="missing_tool_call_reasoning" {
+            rejected=true
+            return Self.historyError
         }
         let detail=error?["message"] as? String ?? json?["message"] as? String ?? ""
         let safe=String(safeOutput(detail,secret:key).prefix(450))

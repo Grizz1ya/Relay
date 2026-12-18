@@ -332,6 +332,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
             run=try AgentRun(b,storage:dir,replayPort:endpoint?.port)
             proc=try run.process(cli:cli,environment:cliEnvironment(),key:endpoint?.token ?? "",storage:dir)
         } catch {emit(id,"error",error.localizedDescription);return}
+        let replay=replays[id]
         let input=Pipe(),output=Pipe()
         proc.standardInput=input;proc.standardOutput=output;proc.standardError=FileHandle.nullDevice
         do {try proc.run()} catch {emit(id,"error",error.localizedDescription);return}
@@ -392,8 +393,9 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
             case .oversized:reason="Событие Codex превышает 32 МБ. Сократи объём вывода команды."
             default:reason=warning.isEmpty ? "Codex не подтвердил завершение ответа." : warning
             }
-            let detail=run.service.name+" · "+reason
-            let failure=success ? nil : modelFailure(end,warning:warning)
+            let historyRejected = !success && replay?.rejectedToolHistory == true
+            let detail=run.service.name+" · "+(historyRejected ? NanoReplay.historyError : reason)
+            let failure=historyRejected ? "tool_history" : success ? nil : modelFailure(end,warning:warning)
             DispatchQueue.main.async {self.emit(id,success ? "done":"error",success ? "" : detail,failure:failure)}
         }
     }

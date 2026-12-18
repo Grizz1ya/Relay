@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const paths={
+ branch:'M6 8V16M6 16C6 11 18 15 18 8M9 5A3 3 0 1 1 3 5A3 3 0 1 1 9 5M21 5A3 3 0 1 1 15 5A3 3 0 1 1 21 5M9 19A3 3 0 1 1 3 19A3 3 0 1 1 9 19',
  terminal:'M4 5L11 12L4 19M13 19H21',
  shield:'M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 9',
  panel:'M5 4H19Q21 4 21 6V18Q21 20 19 20H5Q3 20 3 18V6Q3 4 5 4ZM9 4V20',
@@ -162,6 +163,61 @@ function navigate(act,id){
  if(act==='chat'&&id===chat.id)return inspected?inspectAgent(null):undefined;
  if(act==='chat')change(chats.find(c=>c.id===id));
  else newIn(act==='newIn'?id:'')
+}
+// A branch is a standalone conversation. Keep references to the parent for
+// navigation only. Never attach a running job, draft, permissions or billing.
+function canBranch(m){
+ return !!m&&m.a!=='user'&&!m.pending&&!m.err&&!!m.text.trim()&&(!m.internal||!!m.assignment)
+}
+function branchChat(index){
+ const answer=chat.msgs[index];
+ if(!canBranch(answer))return;
+ const next=fresh(chat.projectId);
+ const base=(chat.title||'Новый чат').replace(/^Ветка(?: \d+)? · /,'');
+ const titles=new Set(chats.map(c=>c.title));
+ next.title=('Ветка · '+base).slice(0,80);
+ for(let n=2;titles.has(next.title);n++)next.title=('Ветка '+n+' · '+base).slice(0,80);
+ // Parallel workers are appended at launch, not completion. When branching
+ // from a worker, only its selected answer belongs to the current turn.
+ const prefix=chat.msgs.slice(0,index+1).filter(m=>!m.pending&&
+   (!answer.internal||m.taskId!==answer.taskId||m.a==='user'||m===answer));
+ next.msgs=structuredClone(prefix);
+ const selectedReply=next.msgs.at(-1);
+ if(answer.internal){
+   delete selectedReply.internal;
+   delete selectedReply.verdict;
+   delete selectedReply.reason;
+ }
+ // A finished reply may belong to a still running or interrupted task.
+ // Keep the selected exchange usable without reviving the rest of the job.
+ for(const m of next.msgs)if(m.taskId===answer.taskId&&(m.a==='user'||m===selectedReply)){
+   delete m.inProgress;delete m.interrupted;delete m.problem
+ }
+ next.branch={source:chat.id,index,at:next.msgs.length-1};
+ const participants=new Set(next.msgs.map(m=>m.a));
+ next.agents=structuredClone(chat.agents.filter(a=>participants.has(a.id)));
+ const presets=new Set(next.agents.map(a=>a.preset));
+ next.presets=structuredClone(chat.presets.filter(p=>presets.has(p.id)));
+ if(chat.teamSettings)next.teamSettings={...chat.teamSettings};
+ // Anchor the next request to the answering service. Its prior replies
+ // would otherwise be filtered out if the source chat changed providers.
+ const author=next.agents.find(a=>a.id===answer.a);
+ if(author&&author.provider===answer.provider){
+   if(validModel(answer))author.model=answer.model;
+   next.choice={kind:'agent',id:author.id}
+ }else if(validModel(answer)){
+   next.choice={kind:'model',provider:answer.provider,model:answer.model}
+ }
+ $('search').value='';
+ change(next)
+}
+function openBranchSource(){
+ const link=chat.branch,source=chats.find(c=>c.id===link?.source);
+ if(!source)return;
+ const answer=source.msgs[link.index];
+ change(source);
+ if(answer?.internal)inspectAgent(answer.a);
+ $('reply-'+link.index)?.scrollIntoView?.({block:'center'})
 }
 function change(c,removed=false){
  if(!c)return;
@@ -580,6 +636,8 @@ document.addEventListener('click',e=>{
  const {act,id,i}=btn.dataset;
  if(act!=='mode')hideModes();
  if(['new','newIn','chat'].includes(act))return navigate(act,id);
+ if(act==='branch')return branchChat(Number(i));
+ if(act==='branchSource')return openBranchSource();
  if(['rename','renameDone','delete','confirm'].includes(act)&&jobs.has(chats.find(c=>c.id===id)))return notice('В этом чате идёт работа');
  if(['key','forget','unlink','login'].includes(act)&&jobs.size)return notice('Дождись завершения задач перед сменой подключения');
  if(act==='inspect'||act==='overview')return inspectAgent(act==='inspect'?id:null);
@@ -603,7 +661,7 @@ document.addEventListener('click',e=>{
    chats=chats.filter(c=>c.id!==id);
    $('modal').close();
    if(chat.id===id)change(chats[0]||fresh(),true);
-   else {save();list()}
+   else {save();list();if(chat.branch?.source===id)feed(false)}
    break;
   case 'settings':settings(cfg.key||cfg.auth==='ChatGPT'?'general':'accounts');break;
   case 'general':case 'accounts':case 'stats':settings(act);break;
@@ -672,5 +730,14 @@ document.addEventListener('keydown',e=>{
 });
 function hidePermissions(){$('permissionList').hidden=true;$('permissions').setAttribute('aria-expanded','false')}
 initDismiss();initChoices();
-if(innerWidth<=980)document.body.classList.add('noRight');
+// The narrow layout overlays the reply controls. Collapse the panel when
+// crossing that breakpoint, restoring it only if it was previously open.
+let autoCollapsed=innerWidth<=980;
+if(autoCollapsed)document.body.classList.add('noRight');
+window.matchMedia?.('(max-width:980px)').addEventListener('change',e=>{
+ if(e.matches){
+   autoCollapsed=!document.body.classList.contains('noRight');
+   document.body.classList.add('noRight')
+ }else if(autoCollapsed)document.body.classList.remove('noRight')
+});
 render();post('ready');

@@ -3,7 +3,7 @@ const els={},requests=[],handlers={},listeners={};
 const doc={querySelectorAll:()=>[],getElementById(id){return els[id]??={value:'',classList:{add(){},remove(){},toggle(){}},style:{},setAttribute(){},addEventListener(ev,fn){listeners[id+ev]=fn},getBoundingClientRect(){return {top:10,left:10,bottom:400,right:500}},appendChild(){},focus(){},select(){},showModal(){this.open=true},close(){this.open=false},insertAdjacentHTML(){}}},addEventListener(ev,fn){handlers[ev]=fn}};
 doc.body=doc.getElementById('b');
 const w={webkit:{messageHandlers:{relay:{postMessage(o){requests.push(structuredClone(o))}}}}};
-const context=vm.createContext({document:doc,window:w,crypto,innerWidth:1280,Blob,clearTimeout,setTimeout:f=>setTimeout(f,1)});
+const context=vm.createContext({structuredClone,document:doc,window:w,crypto,innerWidth:1280,Blob,clearTimeout,setTimeout:f=>setTimeout(f,1)});
 const run=code=>vm.runInContext(code,context);
 for(const file of ['vendor/markdown-it','roles','projects','permissions','runner','routing','reviews','orchestrator','conversation','choices','chat'])run(fs.readFileSync('src/'+file+'.js','utf8'));
 const reply=(type,text)=>w.receive({id:run("busy.runs?[...busy.runs.keys()][0]:busy.id"),type,text});
@@ -715,3 +715,5 @@ require('./tests/earlyReview.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/currentTurn.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/workLog.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/roleFit.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/toolHistory.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/branch.cjs')({assert,run,requests,els,click,load,w})

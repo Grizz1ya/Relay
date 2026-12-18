@@ -5,6 +5,7 @@ typealias Obj = [String:Any]
 final class Fixture: URLProtocol {
     static var requests = 0
     static var incomplete = false
+    static var rejectHistory=false
     static var statuses=[Int]()
     static var failedBody:Data?
     static var recoveries=0
@@ -73,6 +74,13 @@ final class Fixture: URLProtocol {
             precondition(NSArray(array:Array(input[(j-1)...j])).isEqual(to:Self.output(i)))
             let result=results.first{$0["call_id"] as? String=="call_\(i)"}
             precondition(String(describing:result?["output"]).contains("relay-fixture-\(i)"))
+        }
+        if Self.rejectHistory && n==1 {
+            let http=HTTPURLResponse(url:request.url!,statusCode:400,httpVersion:nil,headerFields:["Content-Type":"application/json"])!
+            client!.urlProtocol(self,didReceive:http,cacheStoragePolicy:.notAllowed)
+            client!.urlProtocol(self,didLoad:Data(#"{"error":{"code":"missing_tool_call_reasoning","message":"private fixture detail"}}"#.utf8))
+            client!.urlProtocolDidFinishLoading(self)
+            return
         }
         Self.requests+=1
         let output:[Obj]=n==0 ? Self.output(0)+Self.output(1) : n==1 ? Self.output(2) : [["type":"message","role":"assistant","id":"msg_done","content":[["type":"output_text","text":"fixture done"]]]]
@@ -171,21 +179,40 @@ final class Fixture: URLProtocol {
         Fixture.recoveries=0
         Fixture.statuses=[200,502,200,200]
         let body:Obj=["provider":"nano","model":model,"permission":"read","folder":"","additional":[String](),"system":"Local test","prompt":"offline fixture"]
-        let run=try AgentRun(body,storage:root,replayPort:port)
-        let cli=CommandLine.arguments[1]
-        let proc=try run.process(cli:cli,environment:["HOME":root.path,"PATH":"/usr/bin:/bin:/usr/sbin:/sbin"],key:bridge.token,storage:root)
-        precondition(!proc.arguments!.joined().contains("fixture-only") && !proc.environment!.values.contains("fixture-only"))
-        let input=Pipe(),output=Pipe()
-        proc.standardInput=input;proc.standardOutput=output;proc.standardError=FileHandle.nullDevice
-        try proc.run()
-        try input.fileHandleForWriting.write(contentsOf:run.input)
-        try input.fileHandleForWriting.close()
-        let result=String(decoding:output.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
-        proc.waitUntilExit()
-        guard proc.terminationStatus==0,Fixture.requests==3,Fixture.recoveries==1,result.contains("fixture done"),!result.contains("opaque-") else {
-            print("FAIL: \(Fixture.requests) requests, CLI exit \(proc.terminationStatus)")
+        func runCLI(_ bridge:NanoReplay,_ port:UInt16) throws -> (Int32,String) {
+            let run=try AgentRun(body,storage:root,replayPort:port)
+            let cli=CommandLine.arguments[1]
+            let proc=try run.process(cli:cli,environment:["HOME":root.path,"PATH":"/usr/bin:/bin:/usr/sbin:/sbin"],key:bridge.token,storage:root)
+            precondition(!proc.arguments!.joined().contains("fixture-only") && !proc.environment!.values.contains("fixture-only"))
+            let input=Pipe(),output=Pipe()
+            proc.standardInput=input;proc.standardOutput=output;proc.standardError=FileHandle.nullDevice
+            try proc.run()
+            try input.fileHandleForWriting.write(contentsOf:run.input)
+            try input.fileHandleForWriting.close()
+            let result=String(decoding:output.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+            proc.waitUntilExit()
+            return (proc.terminationStatus,result)
+        }
+        let (statusCode,result)=try runCLI(bridge,port)
+        guard statusCode==0,Fixture.requests==3,Fixture.recoveries==1,result.contains("fixture done"),!result.contains("opaque-") else {
+            print("FAIL: \(Fixture.requests) requests, CLI exit \(statusCode)")
             print(result.suffix(600));exit(1)
         }
         print("PASS: real CLI, HTTP 502 after tools, byte-identical retry, three local tool calls in two rounds, complete stateless replay, no duplicate execution or provider credentials in CLI.")
+        // Reject the next request after two real local printf calls, despite
+        // the complete output being replayed. Never rerun either tool.
+        let failed=try NanoReplay(model:model,key:"fixture-only",configuration:config)
+        defer {failed.stop()}
+        let failedPort=try await failed.start()
+        Fixture.requests=0
+        Fixture.rejectHistory=true
+        let before=Fixture.attempts
+        let (failedStatus,failedResult)=try runCLI(failed,failedPort)
+        let events=failedResult.split(separator:"\n").compactMap {try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? Obj}
+        let completed=events.filter {($0["type"] as? String)=="item.completed" && (($0["item"] as? Obj)?["type"] as? String)=="command_execution"}
+        precondition(failedStatus != 0 && completed.count==2 && Fixture.attempts==before+2)
+        precondition(!failedResult.contains("private fixture detail") && !failedResult.contains("opaque-"))
+        precondition(failed.rejectedToolHistory && !bridge.rejectedToolHistory)
+        print("PASS: missing_tool_call_reasoning after two calls, per-run failure, no duplicate execution.")
     }
 }

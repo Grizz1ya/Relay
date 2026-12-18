@@ -11,7 +11,7 @@ const reviewGuide=[
 ].join('\n')
 function startReview(team,r,report){
  const f=team.flow,t=r.task;
- if(!t.independent||t.mode!=='read'||unavailable(report)||f.round+t.revision>=f.options.rounds)return false;
+ if(f.leadHistoryError||!t.independent||t.mode!=='read'||unavailable(report)||f.round+t.revision>=f.options.rounds)return false;
  // When the whole group is ready the regular review is sufficient, unless
  // another worker has already consumed a revision in this round.
  if(!team.runs.size&&f.maxRevision<=t.revision)return false;

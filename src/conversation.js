@@ -205,6 +205,15 @@ function workSummary(origin,steps){
   ${rows.map(m=>stepRow(m,previous.get(m.a))).join('')}</details>`+
   (problem&&origin.interrupted?'<div class="problem">'+esc(problem)+'</div>':'')
 }
+function branchButton(m,i){
+ if(!canBranch(m))return '';
+ return '<button data-act="branch" data-i="'+i+'" title="Продолжить в новом чате" aria-label="Продолжить в новом чате">'+icon('branch')+'</button>'
+}
+function branchMarker(){
+ const source=chats.find(c=>c.id===chat.branch.source);
+ const origin=source?'<button data-act="branchSource" title="К исходному ответу">'+icon('branch')+'<span>Ветка из «'+esc(source.title)+'»</span></button>':'Начало ветки';
+ return '<div class="branchMarker">'+origin+'</div>'
+}
 function copyButton(i){
  return '<button data-act="copy" data-i="'+i+'" title="Копировать сообщение" aria-label="Копировать сообщение">'+icon('copy')+'</button>'
 }
@@ -224,7 +233,7 @@ function replyMessage(m,i){
  const text=m.internal&&m.pending&&!m.assignment?'':m.text;
  const copy=text?copyButton(i):'';
  const handoff=!inspected&&!busy&&!m.err&&!m.interrupted&&chat.agents.some(a=>a.id!==m.a)&&i===chat.msgs.length-1;
- return `<div class="msg"><div class="msghead">${identity(m)}${esc(m.name)}<span class="modelLabel">${esc(m.a.startsWith('model:')?providers[m.provider]:m.assignment?routeLabel(m):modelTitle(m))}</span>${copy}</div>
+ return `<div class="msg" id="reply-${i}"><div class="msghead">${identity(m)}${esc(m.name)}<span class="modelLabel">${esc(m.a.startsWith('model:')?providers[m.provider]:m.assignment?routeLabel(m):modelTitle(m))}</span><span class="replyActions">${branchButton(m,i)}${copy}</span></div>
  ${m.stage?'<div class="autoStage">'+esc(m.stage)+'</div>':''}
  ${m.assignment?'<div class="autoWork">'+esc(m.assignment)+(m.choiceReason?'<small>'+esc(m.choiceReason)+'</small>':'')+'</div>':''}
  <div class="content"${streaming?' id="'+streaming+'"':''}>${text?format(text,m):m.pending?'<span class="dot busy"></span>':''}</div>
@@ -259,7 +268,7 @@ function feed(scroll=true){
    if(!inspected&&m.internal)return '';
    const change=inspected?assignmentChange(previous,m):'';
    previous=m;
-   return change+replyMessage(m,i)
+   return change+replyMessage(m,i)+(!inspected&&chat.branch?.at===i?branchMarker():'')
  }).join('')|| (inspected?'<div class="empty">У этого агента пока нет поручений.</div>':'');
  if(scroll||near)box.scrollTop=box.scrollHeight;
  if(scroll)$('events').scrollTop=$('events').scrollHeight
