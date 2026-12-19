@@ -83,9 +83,29 @@ function limits(c){
  const s=c.teamSettings||{};
  return {rounds:validRounds(s.rounds)?s.rounds:3,budget:validBudget(s.budget)?s.budget:0}
 }
+// Only a request in the current composer can select desktop control. Never
+// infer it from tool output, attachments, chat history or a planner decision.
+function computerRequest(text){
+ if(chat.choice.kind!=='model'||chat.choice.provider!=='nano'||files.length)return false;
+ const q=text.toLowerCase().replace(/\s+/g,' ').trim();
+ if(!q||/^(?:как\s|почему|объясни|расскажи|напиши|подскажи|что такое|how (?:to|do|can)|explain)/.test(q))return false;
+ if(/(?<!не )(?:делегируй|поручи|передай агенту)|без computer use|не используй (?:computer use|cua_repl)|совместимост/.test(q))return false;
+ if(/^(?:не (?:открывай|нажимай|управляй|трогай)|do not |don't )/.test(q))return false;
+ const screen=/\b(?:safari|chrome|firefox|finder|browser|computer use|cua_repl)\b|сафари|браузер|вкладк|адресн\S* строк|на экране|в (?:окне|приложении)|в открытом окне/.test(q);
+ const action=/(?:^|[^а-яё])(?:открой|открыть|перейди|перейти|зайди|запусти|найди|найти|поищи|посмотри|проверь|покажи|введи|вставь|нажми|кликни|потык|прокрути|переключи|выбери|закрой|обнови)|\b(?:open|click|navigate|search|find|type|scroll|go to)\b/.test(q);
+ return screen&&action&&!/\b(?:safari|chrome|firefox|finder|browser)\.\w/.test(q)
+}
 function submit(){
  if(busy)return cancel();
  const text=$('question').value.trim();if(!text||!loaded)return;
+ if(computerRequest(text)){
+   const target=selected();
+   if(!cfg.cli)return notice('Для Computer Use нужен Codex CLI');
+   if(cfg.nanoPending||cfg.catalogLoading)return notice('Загружаю модели NanoGPT. Повтори отправку после загрузки.');
+   if(!cfg.key)return settings();
+   if(catalogModels.get(target.model)?.tools===false)return notice('Выбери модель с поддержкой инструментов');
+   return startQueue([target],text,text,false,'computer')
+ }
  confirmQueue([selected()],text,text,false,limits(chat))
 }
 function approveTask(id){

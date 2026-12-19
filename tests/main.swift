@@ -26,6 +26,28 @@ printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":88,"output_toke
 try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:stub.path)
 let file = root.appendingPathComponent("sample.txt")
 var body:Obj = ["folder":root.path,"additional":[extra.path,root.path],"system":"demo \"\nrole","prompt":"relay-test","provider":"nano","permission":"project","model":"deepseek/test:thinking"]
+do {
+    var request=body
+    request["computerUse"]=true
+    request["permission"]="read"
+    precondition((try? AgentRun(request,storage:storage,replayPort:12345))==nil)
+    request["folder"]=""
+    request["additional"]=[String]()
+    let run=try AgentRun(request,storage:storage,replayPort:12345)
+    precondition(run.arguments.contains("plugins.unified-computer-use@openai-bundled.enabled=true"))
+    precondition(run.arguments.contains("--ignore-user-config"))
+    let fakeHome=base.appendingPathComponent("isolated")
+    let plugin="plugins/cache/openai-bundled/unified-computer-use"
+    let env=["CODEX_HOME":fakeHome.path]
+    precondition((try? run.process(cli:stub.path,environment:env,key:"fixture",storage:storage))==nil)
+    try fm.createDirectory(at:fakeHome.appendingPathComponent(plugin),withIntermediateDirectories:true)
+    let proc=try run.process(cli:stub.path,environment:env,key:"fixture",storage:storage)
+    let isolated=URL(fileURLWithPath:proc.environment!["CODEX_HOME"]!)
+    precondition(isolated.lastPathComponent.hasPrefix("Relay-CUA-"))
+    defer {try? fm.removeItem(at:isolated)}
+    precondition(fm.fileExists(atPath:isolated.appendingPathComponent(plugin).path))
+    precondition(!fm.fileExists(atPath:isolated.appendingPathComponent("auth.json").path))
+}
 for provider in ["codex","nano"] {
     for mode in [CodexAccess.read,.project,.full] {
         var request=body
@@ -34,6 +56,7 @@ for provider in ["codex","nano"] {
         let run=try AgentRun(request,storage:storage,replayPort:provider=="nano" ? 12345 : nil)
         let proc=try run.process(cli:stub.path,environment:["PATH":"/usr/bin:/bin",AgentRun.credential:"stale"],key:"test-only",storage:storage)
         let args=run.arguments
+        precondition(!args.joined().contains("unified-computer-use"))
         let summaries=args.indices.filter{args[$0].hasPrefix("model_reasoning_summary=")}
         if provider=="nano" {
             guard summaries.count==1,let i=summaries.first,i>0,args[i-1]=="-c",

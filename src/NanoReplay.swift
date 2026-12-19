@@ -14,6 +14,7 @@ final class NanoReplay: @unchecked Sendable {
     private let queue=DispatchQueue(label:"local.relay.nano-replay")
     private let listener:NWListener
     private let model:String, key:String
+    private let computerUse:Bool
     private let session:URLSession
     private let notify:(String)->Void
     private static let backoff=[2,5]
@@ -30,7 +31,8 @@ final class NanoReplay: @unchecked Sendable {
     private var pending=Set<String>()
     let token=UUID().uuidString
 
-    init(model:String,key:String,configuration:URLSessionConfiguration = .ephemeral,notify:@escaping(String)->Void={_ in}) throws {
+    init(model:String,key:String,computerUse:Bool=false,configuration:URLSessionConfiguration = .ephemeral,notify:@escaping(String)->Void={_ in}) throws {
+        self.computerUse=computerUse
         self.notify=notify
         self.model=model;self.key=key
         configuration.urlCache=nil
@@ -146,6 +148,17 @@ final class NanoReplay: @unchecked Sendable {
               body["model"] as? String==model,let items=body["input"] as? [Obj] else {
             fail(c,"Неверный запрос к NanoGPT.");return
         }
+        if computerUse {
+            guard let tools=body["tools"] as? [Obj],
+                  let cua=tools.first(where:{$0["name"] as? String=="mcp__cua_repl"}),
+                  let functions=cua["tools"] as? [Obj],
+                  var js=functions.first(where:{$0["name"] as? String=="js"}) else {
+                fail(c,"Codex не предоставил инструмент Computer Use. Проверь подключение плагина.");return
+            }
+            // NanoGPT expects a flat function rather than a Responses namespace.
+            js["name"]="mcp__cua_repl__js"
+            body["tools"]=[js]
+        }
         var input=items
         if !pending.isEmpty {
             // Recover the exact prior output, including opaque fields and ordering
@@ -252,7 +265,17 @@ final class NanoReplay: @unchecked Sendable {
         }
         pending=Set(calls)
         history=calls.isEmpty ? [] : input+output
-        let visible=output.filter{$0["type"] as? String != "reasoning"}
+        var visible=output.filter{$0["type"] as? String != "reasoning"}
+        if computerUse {
+            for i in visible.indices where visible[i]["type"] as? String != "message" {
+                guard visible[i]["type"] as? String=="function_call",
+                      visible[i]["name"] as? String=="mcp__cua_repl__js" else {
+                    fail(c,"Для этого запроса разрешён только Computer Use.");return
+                }
+                visible[i]["namespace"]="mcp__cua_repl"
+                visible[i]["name"]="js"
+            }
+        }
         response["output"]=visible
         var stream=Data()
         func event(_ type:String,_ fields:Obj) throws {

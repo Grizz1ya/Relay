@@ -13,6 +13,7 @@ struct AgentRun {
     let extra: [URL]
     let arguments: [String]
     let input: Data
+    let computerUse: Bool
     static let credential = "RELAY_NANO_API_KEY"
 
     init(_ body: Obj, storage: URL, replayPort: UInt16? = nil) throws {
@@ -27,6 +28,8 @@ struct AgentRun {
               let prompt = body["prompt"] as? String, let instructions = body["system"] as? String
         else { throw failure("Проверь сервис, ID модели, проект и режим доступа.") }
         self.service = service
+        computerUse = service == .nano && body["computerUse"] as? Bool == true
+        guard !computerUse || (mode == .read && path.isEmpty && more.isEmpty) else {throw failure("Computer Use запускается без доступа к папкам проекта.")}
         self.model = model
         self.mode = mode
         let manager = FileManager.default
@@ -70,6 +73,9 @@ struct AgentRun {
             args += ["--ignore-user-config","-c",#"model_provider="relay_nano""#,"-c",provider,
                      "-c",#"model_reasoning_summary="none""#,
                      "-c",#"shell_environment_policy.exclude=["*KEY*","*TOKEN*","*SECRET*","RELAY_NANO_API_KEY"]"#]
+            if computerUse {
+                args += ["-c","plugins.unified-computer-use@openai-bundled.enabled=true"]
+            }
         case .codex:
             args += ["-c",#"model_provider="openai""#]
         }
@@ -85,8 +91,14 @@ struct AgentRun {
         env.removeValue(forKey: Self.credential)
         if service == .nano {
             guard !key.isEmpty else { throw NSError(domain:"Relay",code:2,userInfo:[NSLocalizedDescriptionKey:"Подключи NanoGPT в настройках."]) }
-            let home = storage.appendingPathComponent("NanoCodex", isDirectory: true)
-            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let home:URL
+            if computerUse {
+                home=try Self.computerHome(environment)
+                proc.terminationHandler={_ in try? FileManager.default.removeItem(at:home)}
+            } else {
+                home=storage.appendingPathComponent("NanoCodex", isDirectory:true)
+                try FileManager.default.createDirectory(at:home,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            }
             env["CODEX_HOME"] = home.path
             env[Self.credential] = key
         }
@@ -95,6 +107,29 @@ struct AgentRun {
         proc.environment = env
         proc.arguments = arguments
         return proc
+    }
+
+    // Let Codex load just the installed Computer Use plugin in a disposable home.
+    // Never share its login, history, config or unrelated MCP servers with NanoGPT.
+    private static func computerHome(_ env:[String:String]) throws -> URL {
+        let fm=FileManager.default
+        let source=env["CODEX_HOME"].map{URL(fileURLWithPath:$0)} ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+        let relative="plugins/cache/openai-bundled/unified-computer-use"
+        let plugin=source.appendingPathComponent(relative)
+        var directory:ObjCBool=false
+        guard fm.fileExists(atPath:plugin.path,isDirectory:&directory),directory.boolValue else {
+            throw NSError(domain:"Relay",code:3,userInfo:[NSLocalizedDescriptionKey:"Не найден установленный плагин Computer Use для Codex."])
+        }
+        let home=fm.temporaryDirectory.appendingPathComponent("Relay-CUA-"+UUID().uuidString)
+        let link=home.appendingPathComponent(relative)
+        do {
+            try fm.createDirectory(at:link.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            try fm.createSymbolicLink(at:link,withDestinationURL:plugin)
+            return home
+        } catch {
+            try? fm.removeItem(at:home)
+            throw error
+        }
     }
 }
 

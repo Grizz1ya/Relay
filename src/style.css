@@ -82,6 +82,7 @@ textarea::placeholder{color:#92959e}
 #send svg{width:21px;height:21px;stroke-width:2}
 small{display:block;font-size:12px;color:var(--lite);font-weight:400;margin-top:4px;line-height:1.4;white-space:normal}
 #files{display:flex;gap:6px;flex-wrap:wrap}
+#computerNotice{color:#ffd593;font-size:13px;line-height:1.45;margin:0 2px 10px}
 #files button{font-size:12px;max-width:100%;background:#34373b;margin-bottom:8px;white-space:normal;overflow-wrap:anywhere}
 #right{width:264px;padding:0 19px 16px;background:#16171a;border-left:1px solid var(--line)}
 .title{font-size:15px;font-weight:590;height:61px}

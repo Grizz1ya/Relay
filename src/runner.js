@@ -20,7 +20,7 @@ function pump(){
  for(const [id,entry] of waitingRuns){
    const {job,run,action,data}=entry;
    const first=activeRuns.values().next().value;
-   const read=data.permission==='read';
+   const read=data.permission==='read'&&!data.computerUse;
    if(first&&(!read||!first.data.batch||activeRuns.size>=3))break;
    if(read)data.batch=first?.data.batch||uid();
    waitingRuns.delete(id);

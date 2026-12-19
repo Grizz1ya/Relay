@@ -5,6 +5,7 @@ typealias Obj = [String:Any]
 final class Fixture: URLProtocol {
     static var requests = 0
     static var incomplete = false
+    static var desktop=false
     static var rejectHistory=false
     static var statuses=[Int]()
     static var failedBody:Data?
@@ -44,6 +45,18 @@ final class Fixture: URLProtocol {
         precondition((body["include"] as? [String])?.contains("reasoning.encrypted_content")==true)
         precondition((body["reasoning"] as? Obj)?["summary"]==nil && body["previous_response_id"]==nil)
         let input=body["input"] as! [Obj]
+        if Self.desktop {
+            let tools=body["tools"] as! [Obj]
+            precondition(tools.count==1 && tools[0]["name"] as? String=="mcp__cua_repl__js")
+            if !input.isEmpty {
+                precondition(input.count==2 && input.first?["name"] as? String=="mcp__cua_repl__js")
+                precondition(input.first?["namespace"]==nil && input.last?["output"] as? String=="ok")
+            }
+            let tool=input.isEmpty ? "mcp__cua_repl__js":"exec_command"
+            let call:Obj=["type":"function_call","name":tool,"call_id":"cua1","arguments":"{}"]
+            respond(["id":"resp_computer","status":"completed","output":[call]])
+            return
+        }
         Self.attempts+=1
         if let prior=Self.failedBody {
             precondition(prior==data,"A retry changed the input history")
@@ -120,6 +133,30 @@ final class Fixture: URLProtocol {
         precondition(port != secondPort && bridge.token != second.token)
         let session=URLSession(configuration:.ephemeral)
         defer {session.invalidateAndCancel()}
+        // Check the CUA adapter without granting a test model a real desktop.
+        do {
+            let desktop=try NanoReplay(model:model,key:"fixture-only",computerUse:true,configuration:config)
+            defer {desktop.stop()}
+            let desktopPort=try await desktop.start()
+            Fixture.desktop=true
+            defer {Fixture.desktop=false}
+            func submit(_ tools:[Obj],_ input:[Obj]=[]) async throws -> (Int,String) {
+                var test=URLRequest(url:URL(string:"http://127.0.0.1:\(desktopPort)/v1/responses")!)
+                test.httpMethod="POST"
+                test.httpBody=try JSONSerialization.data(withJSONObject:["model":model,"input":input,"tools":tools] as Obj)
+                test.setValue("Bearer "+desktop.token,forHTTPHeaderField:"Authorization")
+                let (data,http)=try await session.data(for:test)
+                return ((http as! HTTPURLResponse).statusCode,String(decoding:data,as:UTF8.self))
+            }
+            let missing=try await submit([])
+            precondition(missing.0==400 && missing.1.contains("Computer Use"))
+            let tools:[Obj]=[["name":"exec_command"],["name":"mcp__cua_repl","type":"namespace","tools":[["type":"function","name":"js"]]]]
+            let call=try await submit(tools)
+            precondition(call.0==200 && call.1.contains("mcp__cua_repl") && !call.1.contains("mcp__cua_repl__js"))
+            let blocked=try await submit(tools,[["type":"function_call_output","call_id":"cua1","output":"ok"]])
+            precondition(blocked.0==400 && !blocked.1.contains("exec_command"))
+            print("PASS: direct Computer Use only, namespace mapping, replay and blocked shell.")
+        }
         var request=URLRequest(url:URL(string:"http://127.0.0.1:\(secondPort)/v1/responses")!)
         request.httpMethod="POST"
         request.httpBody=try JSONSerialization.data(withJSONObject:["model":model,"input":[]] as Obj)

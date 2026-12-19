@@ -309,7 +309,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
         guard b["provider"] as? String=="nano" else {launchCodex(b,id);return}
         guard let model=b["model"] as? String else {emit(id,"error","Не указана модель NanoGPT.");return}
         do {
-            let bridge=try NanoReplay(model:model,key:key){ [weak self] status in
+            let bridge=try NanoReplay(model:model,key:key,computerUse:b["computerUse"] as? Bool == true){ [weak self] status in
                 DispatchQueue.main.async {self?.emit(id,"phase",status)}
             }
             replays[id]=bridge

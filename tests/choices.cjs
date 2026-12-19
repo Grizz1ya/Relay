@@ -35,8 +35,52 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.doesNotMatch(requests.at(-1).system,/private/)
  assert.equal(run('!!busy.runs'),true)
  click('send')
+ const safari='В Safari открыта страница. Можешь там найти настройки и потыкать вкладки?'
+ els.question.value=safari
+ run('resize()')
+ assert.equal(els.computerNotice.hidden,true)
  click('useModel','nano:acme/shared')
+ assert.equal(els.computerNotice.hidden,false)
+ for(const text of [
+   'Открой google.com в новой вкладке Safari',
+   'В Safari на этом маке открой google.com в одной новой вкладке и проверь, что появилось поле поиска. Оставь её открытой, другие вкладки не трогай. Без скриншотов.',
+   'Не делегируй. Перейди на google.com в Сафари',
+   'В Safari открыто бла бла бла ты можешь там найти. и потыкать бла бла бла',
+   'Open Google in Safari','В открытой вкладке нажми «Войти»'
+ ]){
+   els.question.value=text;run('resize()')
+   assert.equal(els.computerNotice.hidden,false,text)
+ }
+ for(const text of [
+   'Как открыть Google в Safari?','Почини CSS для Safari','Не открывай Safari, просто объясни',
+   'Расскажи, как в Safari найти настройки','Напиши скрипт, чтобы открыть Safari','Открой файл Safari.swift',
+   'Не используй Computer Use. Найди сайт в Safari','Делегируй агенту проверку. В Safari открой Google',
+   'Что такое Computer Use?','Проверь код на совместимость с Safari','Как мне найти вкладку?'
+ ]){
+   els.question.value=text;run('resize()')
+   assert.equal(els.computerNotice.hidden,true,text)
+ }
+ const beforeComputer=requests.filter(r=>r.action==='agent').length
+ els.question.value=safari
+ click('send')
+ const desktop=requests.at(-1)
+ assert.equal(els.computerNotice.hidden,true)
+ assert.equal(desktop.batch,undefined)
+ assert.equal(desktop.folder,'')
+ assert.equal(desktop.provider,'nano')
+ assert.equal(desktop.model,'acme/shared')
+ assert.equal(desktop.computerUse,true)
+ assert.equal(desktop.permission,'read')
+ assert.equal(run('!!busy.runs'),false)
+ assert.equal(desktop.prompt,safari)
+ assert.doesNotMatch(desktop.prompt,/простой запрос/)
+ assert.doesNotMatch(desktop.system,/delegate/)
+ w.receive({type:'error',id:desktop.id,failure:'tool_history',text:'missing_tool_call_reasoning'})
+ assert.match(els.feed.innerHTML,/Повторного запуска не было/)
+ assert.equal(requests.filter(r=>r.action==='agent').length,beforeComputer+1)
+ assert.equal(run('busy'),null)
  els.question.value='проверка';click('send')
+ assert.ok(!requests.at(-1).computerUse)
  assert.ok(!els.modal.open)
  assert.equal(requests.at(-1).action,'agent')
  assert.equal(requests.at(-1).provider,'nano')
