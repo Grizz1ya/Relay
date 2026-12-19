@@ -104,23 +104,6 @@ function agentPrompt(a){
  if(a.noRolePrompt||!a.role||['Собеседник','Руководитель'].includes(a.role))return '';
  return rolePrompt(a.role)
 }
-// Only infer clear deliverables. Mentioning CSS in an audit does not make
-// it a request for frontend changes.
-function taskSpecialty(text){
- const start=text.trim().slice(0,170);
- if(/^(?:переведи|перевести|translate\b)/i.test(start))return 'translation';
- if(/^(?:отредактируй|перепиши текст|вычитай|редактируй)/i.test(start))return 'editor';
- if(/^(?:посчитай|подсчитай|рассчитай|вычисли|рассчитать|подсчитать|calculate\b)/i.test(start))return 'data';
- if(/^(?:сравни|проанализируй|разбери|изучи|оцени).{0,55}(?:диалог|переписк|разговор)/i.test(start))return 'dialogue';
- if(/^(?:проведи |сделай )?(?:код[- ]?ревью|ревью кода|code review)/i.test(start))return 'review';
- if(/^(?:напиши|добавь|составь|подготовь) (?:.*? )?(?:авто)?тест(?:ы|[- ]кейсы)/i.test(start))return 'qa';
- if(/^(?:исправ|добав|реализ|внедр|сверста|передела|обнов|измени|fix\b|implement\b)/i.test(start)){
-   if(/в[её]рстк|интерфейс|фронт[еэ]нд|\b(?:css|html|react|frontend)\b/i.test(start))return 'frontend';
-   if(/б[еэ]к[еэ]нд|эндпоинт|серверн|миграци[ию]|\b(?:api|backend|endpoint)\b/i.test(start))return 'backend';
-   if(/промпт|\bprompt\b/i.test(start))return 'prompt';
-   if(/ошибк[уи] в коде|баг в |функци[юи] /i.test(start))return 'developer'
- }
-}
 function roleCovers(id,needed){
  if(id===needed)return true;
  if(needed==='analysis')return ['data','dialogue','research'].includes(id);

@@ -1,4 +1,4 @@
-module.exports=({assert,run,requests,els,click,load,w})=>{
+module.exports=({assert,run,requests,els,click,load,w,intent,intentCalls})=>{
  const config={type:'config',key:true,cli:true,auth:'ChatGPT'}
  load({chats:[]})
  w.receive(config)
@@ -41,25 +41,10 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(els.computerNotice.hidden,true)
  click('useModel','nano:acme/shared')
  assert.equal(els.computerNotice.hidden,false)
- for(const text of [
-   'Открой google.com в новой вкладке Safari',
-   'В Safari на этом маке открой google.com в одной новой вкладке и проверь, что появилось поле поиска. Оставь её открытой, другие вкладки не трогай. Без скриншотов.',
-   'Не делегируй. Перейди на google.com в Сафари',
-   'В Safari открыто бла бла бла ты можешь там найти. и потыкать бла бла бла',
-   'Open Google in Safari','В открытой вкладке нажми «Войти»'
- ]){
-   els.question.value=text;run('resize()')
-   assert.equal(els.computerNotice.hidden,false,text)
- }
- for(const text of [
-   'Как открыть Google в Safari?','Почини CSS для Safari','Не открывай Safari, просто объясни',
-   'Расскажи, как в Safari найти настройки','Напиши скрипт, чтобы открыть Safari','Открой файл Safari.swift',
-   'Не используй Computer Use. Найди сайт в Safari','Делегируй агенту проверку. В Safari открой Google',
-   'Что такое Computer Use?','Проверь код на совместимость с Safari','Как мне найти вкладку?'
- ]){
-   els.question.value=text;run('resize()')
-   assert.equal(els.computerNotice.hidden,true,text)
- }
+ const drafts=intentCalls.length
+ els.question.value='草稿';run('resize()')
+ assert.equal(intentCalls.length,drafts)
+ intent({mode:'computer',evidence:true})
  const beforeComputer=requests.filter(r=>r.action==='agent').length
  els.question.value=safari
  click('send')

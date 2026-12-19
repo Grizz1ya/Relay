@@ -1,4 +1,4 @@
-module.exports=({assert,run,requests,els,click,load,w})=>{
+module.exports=({assert,run,requests,els,click,load,w,intent})=>{
  const calls=()=>requests.filter(x=>['agent','plain'].includes(x.action))
  const last=()=>calls().at(-1)
  const data=job=>JSON.parse((job.prompt??job.messages.at(-1).content).split('Данные команды Relay:\n').at(-1))
@@ -56,6 +56,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(last(),repair)
  assert.equal(run('chat.agents.length'),0)
  assert.equal(run('busy'),null)
+ intent({relation:'resume'})
  const next=start('Продолжи предыдущую задачу')
  send(next,plan(old,'read'))
  assert.equal(last().permission,'read')
@@ -81,12 +82,13 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(inspect.permission,'read')
  send(inspect,'Проверено без изменений')
  const check=last()
- send(check,{...ok,answer:'В режиме только чтения изменения недоступны.'})
+ send(check,{...ok,blockedByReadOnly:true,answer:'В режиме только чтения изменения недоступны.'})
  assert.ok(run('busy'))
  assert.match(last().system,/mode=work/)
  send(last(),{...plan(current,'work'),checks:ok.checks})
  assert.equal(last().permission,'full')
  click('send')
+ intent({readOnly:true})
  const audit=start('Проведи аудит в режиме только чтения, ничего не меняй.')
  send(audit,{action:'answer',review:'OK',answer:'Аудит выполнен в режиме только чтения.'})
  assert.equal(run('busy'),null)
@@ -112,6 +114,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
    {a:'auto',text:'',provider:'codex',internal:true,err:'Ира · '+report.slice(0,500)}
  ].map(m=>({...m,taskId:'limited',interrupted:true}))
  history.push(...legacy)
+ intent({relation:'resume'})
  const resume=start(accessReply)
  assert.equal(data(resume).access,'full')
  assert.equal(data(resume).previousAttempt?.steps.at(-1).report,report)
@@ -124,6 +127,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(data(last()).assignment?.task,old)
  click('send')
  history.push({a:'user',text:accessReply,taskId:'again'},{a:'auto',text:'Что не удалось?',provider:'codex',taskId:'again'})
+ intent({relation:'resume'})
  const again=start(followup)
  assert.equal(data(again).previousAttempt?.steps.at(-1).report,report)
  send(again,plan(old,'work',{requestId:'old'}))
@@ -135,14 +139,16 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(data(last()).assignment?.task,old)
  click('send')
  history.push({a:'user',text:followup,taskId:'retry',interrupted:true,problem:'Нет контекста'})
+ intent({relation:'resume'})
  const restored=start('Продолжай')
  assert.equal(data(restored).previousAttempt?.steps.at(-1).report,report)
  click('send')
- for(const job of [()=>start(),()=>start('Не продолжай прошлую работу'),()=>start('Посчитай продолжительность звонков'),()=>start('Продолжай','full',{kind:'model',provider:'nano',model:'nano'})]){
+ for(const job of [()=>start(),()=>start('Не продолжай прошлую работу'),()=>start('Посчитай продолжительность звонков'),()=>{intent({relation:'resume'});return start('Продолжай','full',{kind:'model',provider:'nano',model:'nano'})}]){
    assert.doesNotMatch(job().prompt,/END_DIAGNOSTIC|PRIVATE_/)
    click('send')
  }
  legacy[0].problem='Остановлено пользователем'
+ intent({relation:'resume'})
  assert.doesNotMatch(start('Продолжай').prompt,/END_DIAGNOSTIC|PRIVATE_/)
  click('send')
  history.splice(2)

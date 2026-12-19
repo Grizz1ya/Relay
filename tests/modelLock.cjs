@@ -1,4 +1,4 @@
-module.exports=({assert,run,requests,els,click,load,w})=>{
+module.exports=({assert,run,requests,els,click,load,w,intent})=>{
  const phrase='В качестве моделей для агентов используй ТОЛЬКО ChatGPT 6.3 Astra, другие модели запрещено использовать'
  const astra='gpt-6.3-astra'
  const models=[{id:'gpt-6.2-sol'},{id:astra,name:'GPT-6.3 Astra'}]
@@ -12,7 +12,11 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
    w.receive({type:'codexCatalog',rows})
    w.receive({type:'catalog',rows:[{id:'other',tools:true,uncensored:true},{id:astra,tools:true},{id:'lab/a:thinking',name:'Lab A Thinking',tools:true}]})
  }
- function start(text){
+ const workers={rule:'agents',provider:'codex',model:'6.3 Astra',evidence:true}
+ const clear={mode:'settings',rule:'clear',evidence:true}
+ const desktopAction={mode:'computer',evidence:true}
+ function start(text,decision={}){
+   intent(decision)
    els.question.value=text;click('send')
    return last()
  }
@@ -27,7 +31,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const checkAstra=job=>assert.deepEqual([job.provider,job.model],['codex',astra])
  reset(manual)
  const offset=jobs().length
- const lead=start('Сравни отчёты. '+phrase)
+ const lead=start('Сравни отчёты. '+phrase,workers)
  checkLeader(lead)
  assert.deepEqual(data(lead).models.map(m=>m.slice(0,2)),[['codex',astra]])
  send(lead,plan(task,{...task,name:'Вера',provider:'codex',model:'gpt-6.2-sol'}))
@@ -75,7 +79,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(start('Другой чат').model,'other')
  click('send')
  click('chat',pinnedChat)
- const resumed=start('Продолжай')
+ const resumed=start('Продолжай',{relation:'resume'})
  checkLeader(resumed)
  assert.deepEqual(data(resumed).models.map(m=>m.slice(0,2)),[['codex',astra]])
  click('send')
@@ -83,12 +87,12 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const missing=jobs().length
  start('Ещё задача')
  assert.equal(jobs().length,missing)
- assert.equal(els.question.value,'Ещё задача')
- assert.match(els.toast.textContent,/недоступ/)
+ assert.equal(run('chat.msgs.at(-2).text'),'Ещё задача')
+ assert.match(run('chat.msgs.at(-1).text'),/недоступ/)
  w.receive({type:'codexCatalog',rows:models})
  checkLeader(start('Вернись к задаче'))
  click('send')
- const changed=start('Используй только ChatGPT GPT-6.2 Sol')
+ const changed=start('Используй только ChatGPT GPT-6.2 Sol',{...workers,rule:'chat',model:'GPT-6.2 Sol'})
  assert.equal(changed.model,'gpt-6.2-sol')
  click('send')
  load(saved())
@@ -97,19 +101,19 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  click('mode')
  assert.doesNotMatch(els.choices.innerHTML,/Снять ограничение/)
  click('mode')
- start('Сними ограничение на модель')
+ start('Сними ограничение на модель',clear)
  load(saved())
  assert.equal(start('Без ограничений').model,'other')
  click('send')
  reset(manual)
  run("chat.access='ask'")
- start(phrase)
+ start(phrase,workers)
  click('close')
  run("chat.access='read'")
  assert.equal(start('После отмены').model,'other')
  click('send')
  reset(manual)
- const desktop=start('Открой Google в Safari. Используй только NanoGPT other')
+ const desktop=start('Открой Google в Safari. Используй только NanoGPT other',{...desktopAction,rule:'chat',provider:'nano',model:'other'})
  assert.equal(desktop.computerUse,true)
  send(desktop,'Открыто')
  load(saved())
@@ -117,14 +121,14 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.deepEqual(data(next).models.map(m=>m.slice(0,2)),[['nano','other']])
  click('send')
  const oldCount=jobs().length
- start('Сними ограничение на модель')
+ start('Сними ограничение на модель',clear)
  assert.equal(jobs().length,oldCount)
  assert.equal(run('chat.modelLock'),undefined)
  assert.equal(els.question.value,'')
  // Refusal and transport failure of the leader must never select a backup.
  for(const code of ['refused','timeout','gateway']){
    reset()
-   const job=start(phrase)
+   const job=start(phrase,workers)
    checkAstra(job)
    if(code==='refused')send(job,{action:'refused',review:'Нет'})
    else w.receive({type:'error',failure:code,id:job.id,text:'Сбой'})
@@ -132,24 +136,34 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
    assert.equal(run('busy'),null)
    assert.match(run('chat.msgs[0].problem'),/запрещ|только/i)
  }
- for(const text of ['Для агентов: только ChatGPT 6.3 Astra','Для агентов используй только ChatGPT 6.3 Astra','В этом чате используй только ChatGPT 6.3 Astra','Используй только ChatGPT 6.3 Astra до конца чата','Проверь так: '+phrase,'Используй только ChatGPT: gpt-6.3-astra','Используй для всех агентов только ChatGPT GPT-6.3 Astra','В качестве моделей для агентов используй ТОЛЬКО ChatGPT 6.3 Astra. Проверь код']){
+ const chatRule={...workers,rule:'chat'}
+ for(const [text,decision] of [
+   ['Для агентов: только ChatGPT 6.3 Astra',workers],
+   ['Для агентов используй только ChatGPT 6.3 Astra',workers],
+   ['В этом чате используй только ChatGPT 6.3 Astra',chatRule],
+   ['Используй только ChatGPT 6.3 Astra до конца чата',chatRule],
+   ['Проверь так: '+phrase,workers],
+   ['Используй только ChatGPT: gpt-6.3-astra',{...chatRule,model:astra}],
+   ['Используй для всех агентов только ChatGPT GPT-6.3 Astra',{...workers,model:'GPT-6.3 Astra'}],
+   ['В качестве моделей для агентов используй ТОЛЬКО ChatGPT 6.3 Astra. Проверь код',workers]
+ ]){
    reset(manual)
-   const job=start(text)
-   if(/агентов/i.test(text))checkLeader(job)
+   const job=start(text,decision)
+   if(decision.rule==='agents')checkLeader(job)
    else checkAstra(job)
    assert.deepEqual(data(job).models.map(m=>m.slice(0,2)),[['codex',astra]])
    assert.equal(run('!!busy'),true)
    click('send')
  }
  reset(manual)
- const only=start(phrase)
+ const only=start(phrase,workers)
  checkLeader(only)
  send(only,{action:'answer',review:'Готово',answer:'Принято'})
- const desk=start('Открой Google в Safari')
+ const desk=start('Открой Google в Safari',desktopAction)
  checkLeader(desk)
  assert.equal(desk.computerUse,true)
  send(desk,'Готово')
- const ch=start('Для агентов используй только ChatGPT GPT-6.2 Sol')
+ const ch=start('Для агентов используй только ChatGPT GPT-6.2 Sol',{...workers,model:'GPT-6.2 Sol'})
  checkLeader(ch)
  send(ch,plan(task))
  assert.deepEqual([last().provider,last().model],['codex','gpt-6.2-sol'])
@@ -159,9 +173,9 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  send(last(),plan(task))
  assert.equal(last().model,'gpt-6.2-sol')
  click('send')
- start('Сними ограничение на модель агентов')
+ start('Сними ограничение на модель агентов',clear)
  assert.equal(run('chat.modelLock'),undefined)
- const leaderChoice=start(phrase)
+ const leaderChoice=start(phrase,workers)
  send(leaderChoice,{action:'answer',review:'Подтверждаю',answer:'Принято'})
  click('useModel','codex:gpt-6.2-sol')
  const newLead=start('Сравни обе версии')
@@ -170,7 +184,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  checkAstra(last())
  click('send')
  reset(manual)
- const first=start('Для агентов используй только GPT-6.3 Astra. Проверь код')
+ const first=start('Для агентов используй только GPT-6.3 Astra. Проверь код',{...workers,provider:null,model:'GPT-6.3 Astra'})
  send(first,plan(task))
  send(last(),'Первый отчёт')
  send(last(),{...plan({agent:1,task:'Уточнить',provider:'nano',model:'other'}),checks:[{agent:1,pass:false,reason:'Уточни'}]})
@@ -180,7 +194,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  // The same constraint survives a catalog refresh and an asynchronous review.
  reset(manual)
  const parallel=jobs().length
- send(start('Сравни две части. '+phrase),plan({...task,independent:true},{...task,name:'Вера',independent:true}))
+ send(start('Сравни две части. '+phrase,workers),plan({...task,independent:true},{...task,name:'Вера',independent:true}))
  const [left,right]=jobs().slice(-2)
  w.receive({type:'codexCatalog',rows:models.slice(0,1)})
  send(left,'Черновик')
@@ -196,12 +210,12 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  reset(manual)
  run("chat.agents.push({id:'mine',name:'А',role:'Аналитик',provider:'nano',model:'other',prompt:'PRIVATE'});chat.choice={kind:'agent',id:'mine'}")
  const prior=jobs().length
- start(phrase)
+ start(phrase,workers)
  assert.equal(jobs().length,prior)
- assert.match(els.toast.textContent,/другой сервис/)
+ assert.match(run('chat.msgs.at(-1).text'),/другой сервис/)
  reset(manual)
  w.receive({...config,codexPending:true})
- start(phrase)
+ start(phrase,workers)
  assert.equal(jobs().length,prior)
  w.receive(config)
  checkLeader(last())
@@ -209,15 +223,15 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  // An absent or ambiguous target must not fall through to a similarly named model.
  reset(manual,models.slice(0,1))
  const before=jobs().length
- start(phrase)
+ start(phrase,workers)
  assert.equal(jobs().length,before)
- assert.equal(els.question.value,phrase)
- assert.match(els.toast.textContent,/недоступ|не найд/i)
+ assert.equal(run('chat.msgs.at(-2).text'),phrase)
+ assert.match(run('chat.msgs.at(-1).text'),/недоступ|не найд/i)
  reset()
- start('Используй только модель gpt-6.3-astra')
+ start('Используй только модель gpt-6.3-astra',{...workers,rule:'chat',provider:null,model:astra})
  assert.equal(jobs().length,before)
- assert.match(els.toast.textContent,/несколько|уточни/i)
- const nano=start('Используй только NanoGPT Lab A Thinking. Сделай анализ')
+ assert.match(run('chat.msgs.at(-1).text'),/несколько|уточни/i)
+ const nano=start('Используй только NanoGPT Lab A Thinking. Сделай анализ',{...workers,rule:'chat',provider:'nano',model:'Lab A Thinking'})
  assert.deepEqual([nano.provider,nano.model],['nano','lab/a:thinking'])
  w.receive({type:'error',id:nano.id,text:'Сбой',failure:'tool_history'})
  assert.equal(last().id,nano.id)

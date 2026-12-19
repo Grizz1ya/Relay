@@ -40,7 +40,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.match(latest().prompt,/nano report/)
  assert.match(latest().prompt,/codex report/)
  send({...plan,checks:[1,2].map(agent=>({agent,pass:true,reason:'OK'})),tasks:[
-  {agent:1,provider:'nano',model:'shared',mode:'text',task:'Переведи текст',why:'Перевод'}]})
+  {agent:1,provider:'nano',model:'shared',specialty:'translation',mode:'text',task:'Переведи текст',why:'Перевод'}]})
  const plain=latest()
  assert.equal(plain.action,'plain')
  assert.equal(plain.folder,undefined)
@@ -92,7 +92,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const small=start(config,{choice:{kind:'model',provider:'nano',model:'shared'}})
  assert.equal(small.action,'plain')
  assert.doesNotMatch(JSON.stringify(small.messages),/lab\/model:599/)
- send({...plan,tasks:[{name:'Лев',role:'Разработчик',task:'Проверить код',mode:'read'}]})
+ send({...plan,tasks:[{name:'Лев',role:'Разработчик',task:'Проверить код',skills:['code','analysis'],specialty:'developer',mode:'read'}]})
  assert.equal(latest().model,first.model)
  click('send')
  const count=requests.filter(r=>r.action==='agent').length

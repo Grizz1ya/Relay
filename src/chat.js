@@ -253,7 +253,7 @@ function paintActivity(now=Date.now()){
  const {agent,flow,started,lastEvent,phase,detail}=busy;
  if(inspected&&agent.id!==inspected){strip.hidden=true;return}
  const elapsed=now-started,idle=now-lastEvent;
- const step=flow.results.length+1,total=step+flow.seq.length;
+ const step=flow.results.length+1,total=busy.intent?1:step+flow.seq.length;
  const where=total>1?step+'/'+total+' · ':'';
  strip.classList.toggle('quiet',idle>=45000);
  $('activityStage').textContent=where+agent.name+' · '+phase;
@@ -305,7 +305,7 @@ function header(){
  $('status').innerHTML='<i class="dot '+(connected?'on':'')+'"></i>';
  choiceButton();
  accessBar();
- $('computerNotice').hidden=!computerRequest($('question').value);
+ computerNotice();
  $('send').innerHTML=icon(busy?'stop':'arrow');$('send').title=busy?'Остановить':'Отправить';
 }
 function render(scroll=true){
@@ -468,7 +468,7 @@ function settings(which='accounts'){
 }
 function resize(){
  const t=$('question');
- $('computerNotice').hidden=!computerRequest(t.value);
+ computerNotice();
  t.style.height='auto';t.style.height=t.scrollHeight+'px'
 }
 function startQueue(seq,text,input,forward=false,permission='read',auto=null,lock=auto?.lock||chat.modelLock){
@@ -491,6 +491,7 @@ function startQueue(seq,text,input,forward=false,permission='read',auto=null,loc
    $('question').value=chat.draft='';files=[];resize()
  }
  const flow={chat,folders:[...roots()],taskId,origin,seq,text,permission,full:forward?input:full,forward,results:[],history:chat.msgs.slice(0,forward?0:-1)};
+ if(auto&&seq.length===1&&!forward)return startIntent(flow,{...auto,original:auto.original||seq[0]});
  if(auto)return startAuto(flow,auto);
  save();beginStep(flow)
 }
@@ -521,7 +522,7 @@ function next(flow){
  const history=[];
  let length=req.length;
  for(const m of computer?[]:[...flow.history].reverse()){
-   if(m.internal||m.err||m.interrupted||m.inProgress||m.pending||!m.text||m.a!=='user'&&m.provider!==a.provider)continue;
+   if(m.controlOnly||m.internal||m.err||m.interrupted||m.inProgress||m.pending||!m.text||m.a!=='user'&&m.provider!==a.provider)continue;
    length+=m.text.length;
    if(length>450000)break;
    history.unshift({role:m.a==='user'?'user':'assistant',content:m.a==='user'?m.text:m.name+': '+m.text})
@@ -620,7 +621,7 @@ window.receive=e=>{
      pending=null;$('modal').close();
      if(p.chatId!==chat.id||p.draft!==$('question').value||busy)return;
      if(p.seq.some(a=>a.provider==='nano'&&cfg.nanoPending||a.provider==='codex'&&cfg.codexPending))return settings();
-     confirmQueue(p.seq,p.text,p.input,p.forward,p.auto);return
+     confirmQueue(p.auto?.original?[p.auto.original]:p.seq,p.text,p.input,p.forward,p.auto);return
    }
    break
   }

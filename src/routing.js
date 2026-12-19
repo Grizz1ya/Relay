@@ -80,59 +80,11 @@ function modelPool(){
  }
  return pool
 }
-// Read explicit model restrictions only from this turn's composer, never
-// from attachments, previous messages, reports or a planner's model choice.
-function requestedRoute(text){
- const clauses=text.replace(/```[\s\S]*?(?:```|$)/g,'')
-   .replace(/(для (?:всех )?агентов)\s*:\s*/gi,'$1 ')
-   .split(/[,;!?\n]|\.(?!\d)|:\s+(?=в качестве|для |использу|только |use |only )/i);
- const normalize=s=>s.toLowerCase().replace(/[\s_-]+/g,' ');
- let pool,lock;
- for(const clause of clauses){
-   const line=clause.trim().replace(/^(?:[-*]|\d+\))\s+/,'').replace(/\*\*/g,'');
-   const scoped=line.replace(/^(?:в этом чате|до конца чата)\s+|\s+(?:в этом чате|до конца чата)$/gi,'');
-   const instruction=scoped.replace(/^(?:в качестве модел(?:и|ей)\s+)?для (?:всех )?агентов\s*[:—-]?\s*/i,'');
-   const directive=instruction.replace(/^(?:использу(?:й|йте)|выбери|назначь|use)\s+(?:для (?:всех )?агентов\s+)?/i,'');
-   const match=directive.match(/^(?:только|исключительно|only)\s+(.+)$/i);
-   if(!match)continue;
-   const name=match[1].replace(/^(?:модель|model)\s+/i,'').replace(/\s+для (?:всех )?агентов$/i,'').replace(/^[«"`]|[»"`]$/g,'').trim();
-   const service=name.match(/^(chatgpt|codex|nanogpt)(?:\s*[·:/-]\s*|\s+)/i);
-   const provider=service&&({chatgpt:'codex',codex:'codex',nanogpt:'nano'})[service[1].toLowerCase()];
-   const target=name.slice(service?.[0].length||0).trim().toLowerCase();
-   const key=normalize(target);
-   pool??=modelPool();
-   const exact=[],aliases=[];
-   for(const m of pool){
-     if(provider&&m.provider!==provider)continue;
-     const title=catalogs[m.provider].get(m.model)?.name||modelTitle(m);
-     const names=[m.model,title].map(v=>v.toLowerCase());
-     if(names.includes(target))exact.push(m);
-     else if(names.some(v=>normalize(v)===key||provider==='codex'&&normalize(v).replace(/^gpt (?=\d)/,'')===key))aliases.push(m)
-   }
-   const matches=exact.length?exact:aliases;
-   // "Используй только данные из файла" does not name a model.
-   if(!matches.length){
-     if(!provider&&!/для (?:всех )?агентов|(?:модель|model)\s|\b(?:chatgpt|nanogpt|codex)\b|\bgpt[- ]?\d/i.test(line))continue;
-     return {error:'Указанная модель недоступна. Проверь подключение и точное название в каталоге.'}
-   }
-   if(matches.length>1||lock&&routeKey(lock)!==routeKey(matches[0]))
-     return {error:'Уточни один сервис и точный ID модели. Найдено несколько вариантов.'};
-   const agentsOnly=/для (?:всех )?агентов/i.test(scoped);
-   lock={provider:matches[0].provider,model:matches[0].model,agentsOnly}
- }
- return lock
-}
-// The lead judges each assignment independently. Limit the local fallback to the task text.
-function sensitiveTopic(text){
- if(/без цензуры|расцензуренн|\b(?:uncensored|abliterated)\b/i.test(text))return true;
- const mechanical=/количество строк|(?:посчита|сосчита)й (?:число )?строк|объедини файлы|проверь формат|\bcount (?:the )?rows\b/i.test(text);
- if(mechanical&&!/сравн|содержани|проанализ|переведи|\b(?:compare|translate|analy[sz]e)\b/i.test(text))return false;
- return /\b(?:nsfw|gambling|casino|betting|profanity|hate speech)\b|казино|гемблинг|азартн\S* игр|букмекер|нецензурн|ненормативн\S* лексик|оскорблени|язык вражды|эротик|порнограф/i.test(text)
-}
-function taskProfile(topic,tokens,sensitive=sensitiveTopic(topic)){
- const skills=matchingSkills(topic);
- return {skills,tokens,sensitive,complex:tokens>8000||skills.includes('analysis')||skills.includes('research')||
-   /сопостав|качественн|комплекс|подробн|архитектур|рефактор|тестир|разработ|проектир|multi.step|audit|compare|refactor|code review/i.test(topic)}
+// The leader supplies semantic tags. Only catalog metadata is profiled locally.
+function taskProfile(intent,tokens){
+ const skills=Array.isArray(intent?.skills)?intent.skills.filter(k=>Object.hasOwn(useCases,k)):[];
+ return {skills,tokens,sensitive:intent?.sensitive===true,complex:tokens>8000||intent?.complex===true||
+   skills.includes('analysis')||skills.includes('research')}
 }
 // A specialty match matters more than a single capability. Cost breaks close ties.
 function modelScore(m,needs){
@@ -156,7 +108,7 @@ function modelScore(m,needs){
 }
 const canReport=m=>!m.tags.includes('noText');
 function catalogBrief(f){
- const needs=taskProfile(f.text,inputTokens(f.full));
+ const needs=taskProfile(f.intent,inputTokens(f.full));
  const ranked=f.models.filter(m=>canReport(m)&&!f.failedModels.has(routeKey(m))).map(m=>({m,score:modelScore(m,needs)}))
    .sort((a,b)=>b.score-a.score).map(row=>row.m);
  return {
@@ -170,16 +122,24 @@ function catalogBrief(f){
 function inputTokens(text){
  return Math.ceil((text.length+(text.match(/[^\x00-\x7f]/g)||[]).length)/3)+512
 }
-function routeCost(m,tokens){
+function routeCost(m,tokens,output=1024){
  if(m.provider==='codex')return 0;
  if(!Number.isFinite(m.input)||!Number.isFinite(m.output))return Infinity;
- return (tokens*m.input+Math.min(1024,m.maxOutput||1024)*m.output)/1e6
+ return (tokens*m.input+Math.min(output,m.maxOutput||output)*m.output)/1e6
 }
-// Auto may choose a low-refusal lead before the first request. Manual choices stay intact.
-function autoLead(lead,text,input,attachments,budget){
- if(!connectedProvider('nano')||!sensitiveTopic(text))return lead;
- const tokens=inputTokens(input+attachments.map(f=>f.text).join(''));
- const needs=taskProfile(text,tokens,true),models=modelPool();
+// Preserve the original Auto service when resuming an existing task.
+function autoLead(lead,flow,budget){
+ const {intent,history}=flow;
+ if(flow.permission==='plain')return lead;
+ if(continuesTurn(intent)){
+   const last=history.findLast(m=>m.a!=='user'&&!m.controlOnly&&!m.assignment&&!m.reviewFor);
+   if(last?.a==='auto'&&validModel(last)&&modelPool().some(m=>routeKey(m)===routeKey(last)))
+     return {...lead,provider:last.provider,model:last.model,switched:last.provider!==lead.provider};
+   return lead
+ }
+ if(!connectedProvider('nano')||!intent.sensitive)return lead;
+ const tokens=inputTokens(flow.full);
+ const needs=taskProfile(intent,tokens),models=modelPool();
  // Reserve instructions and include the model list in the paid input estimate.
  const overhead=4096+(budget?inputTokens(JSON.stringify(models)):0);
  const eligible=models.filter(m=>m.provider==='nano'&&m.tools===true&&canReport(m)&&m.tags.includes('uncensored')&&
@@ -197,8 +157,8 @@ function routeTask(f,t,worker,retryTokens=0){
  const provider=direct?t.provider:worker?.provider;
  const preferred=direct?t.model:worker?.model;
  const tokens=retryTokens||inputTokens(f.full+t.task+(worker?.prompt||'')+(t.criteria||''));
- const sensitive=typeof t.sensitive==='boolean'?t.sensitive:sensitiveTopic(t.task);
- const needs=taskProfile([worker?.role,t.role,t.name,t.task].join(' '),tokens,sensitive);
+ const sensitive=typeof t.sensitive==='boolean'?t.sensitive:f.intent?.sensitive===true;
+ const needs=taskProfile({skills:t.skills??f.intent?.skills,complex:t.complex??f.intent?.complex,sensitive},tokens);
  // Only new automatic assignments may choose another service. Retries stay with the original provider.
  const locked=fixedProvider(worker);
  const allowAlternative=sensitive&&!retryTokens&&!f.explicit&&!locked;

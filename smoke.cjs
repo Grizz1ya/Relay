@@ -2,15 +2,32 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
 const els={},requests=[],handlers={},listeners={};
 const doc={querySelectorAll:()=>[],getElementById(id){return els[id]??={value:'',classList:{add(){},remove(){},toggle(){}},style:{},setAttribute(){},addEventListener(ev,fn){listeners[id+ev]=fn},getBoundingClientRect(){return {top:10,left:10,bottom:400,right:500}},appendChild(){},focus(){},select(){},showModal(){this.open=true},close(){this.open=false},insertAdjacentHTML(){}}},addEventListener(ev,fn){handlers[ev]=fn}};
 doc.body=doc.getElementById('b');
-const w={webkit:{messageHandlers:{relay:{postMessage(o){requests.push(structuredClone(o))}}}}};
+// Simulate the leader at the same native bridge as the other model calls.
+// Tests specify the decision, never infer it by parsing the input.
+const intentCalls=[]
+let nextIntent={}
+const intent=decision=>{nextIntent=decision}
+function postMessage(o){
+ if(!o.intent){requests.push(structuredClone(o));return}
+ intentCalls.push(structuredClone(o))
+ const reply=nextIntent;nextIntent={}
+ if(reply===null)return
+ const input=JSON.parse(o.prompt||o.messages[1].content)
+ const result={id:o.id,relation:'new',mode:'task',rule:'keep',readOnly:false,skills:[],complex:false,sensitive:false,...reply}
+ if(result.evidence===true)result.evidence=input.message
+ w.receive({type:'message',id:o.id,text:JSON.stringify(result)})
+ w.receive({type:'done',id:o.id})
+}
+const w={webkit:{messageHandlers:{relay:{postMessage}}}};
 const context=vm.createContext({structuredClone,document:doc,window:w,crypto,innerWidth:1280,Blob,clearTimeout,setTimeout:f=>setTimeout(f,1)});
 const run=code=>vm.runInContext(code,context);
-for(const file of ['vendor/markdown-it','roles','projects','permissions','runner','routing','reviews','continuation','orchestrator','conversation','choices','chat'])run(fs.readFileSync('src/'+file+'.js','utf8'));
+for(const file of ['vendor/markdown-it','roles','projects','permissions','runner','routing','intent','reviews','continuation','orchestrator','conversation','choices','chat'])run(fs.readFileSync('src/'+file+'.js','utf8'));
 const reply=(type,text)=>w.receive({id:run("busy.runs?[...busy.runs.keys()][0]:busy.id"),type,text});
 const direct=()=>run('confirmQueue([selected()],$("question").value,$("question").value)');
 const click=(act,id,i)=>handlers.click({target:{closest(){return {dataset:{act,id,i}}}}});
 const load=state=>w.receive({type:'load',state});
-require('./tests/choices.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/intents.cjs')({assert,run,requests,els,click,load,w,intent,intentCalls})
+require('./tests/choices.cjs')({assert,run,requests,els,click,load,w,intent,intentCalls})
 load({chats:[]})
 w.receive({type:'config',key:true,cli:true,auth:'ChatGPT'})
 click('newProject')
@@ -283,7 +300,7 @@ click('new')
 els.question.value='neutral fixture'
 let transport=w.webkit.messageHandlers.relay
 const original=transport.postMessage
-transport.postMessage=o=>{if(o.action==='agent')throw new Error('test bridge failure');original(o)}
+transport.postMessage=o=>{if(o.action==='agent'&&!o.intent)throw new Error('test bridge failure');original(o)}
 click('send')
 transport.postMessage=original
 assert.equal(run('busy'),null)
@@ -712,18 +729,18 @@ console.log('PASS: startup failure releases UI without a retry.')
  assert.equal(run('chat.agents.length'),2)
  console.log('PASS: independent rosters, migration, limits and automatic Enter.')
 }
-require('./tests/automatic.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/automatic.cjs')({assert,run,requests,els,click,load,w,intent})
 require('./tests/routing.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/delegation.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/updates.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/modelRecovery.cjs')({assert,run,requests,els,click,load,w})
-require('./tests/sensitiveRouting.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/sensitiveRouting.cjs')({assert,run,requests,els,click,load,w,intent})
 require('./tests/switchLimit.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/earlyReview.cjs')({assert,run,requests,els,click,load,w})
-require('./tests/currentTurn.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/currentTurn.cjs')({assert,run,requests,els,click,load,w,intent})
 require('./tests/workLog.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/roleFit.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/toolHistory.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/branch.cjs')({assert,run,requests,els,click,load,w})
-require('./tests/modelLock.cjs')({assert,run,requests,els,click,load,w})
-require('./tests/continuation.cjs')({assert,run,requests,els,click,load,w})
+require('./tests/modelLock.cjs')({assert,run,requests,els,click,load,w,intent})
+require('./tests/continuation.cjs')({assert,run,requests,els,click,load,w,intent})

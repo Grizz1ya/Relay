@@ -32,6 +32,8 @@ class Probe:NSObject, WKScriptMessageHandler, WKNavigationDelegate {
           receive({type:'config',auth:'ChatGPT',cli:true,key:true,nanoPending:false});
           $('question').value='Проверить';
           $('send').click();
+          if(!busy?.intent||activeRuns.size!==1)throw Error('missing intent');
+          complete({id:busy.id,mode:'task',relation:'new',rule:'keep',readOnly:false,complex:false,sensitive:false,skills:[]});
           if($('modal').open||busy?.agent.model!=='test-id'||busy?.agent.provider!=='codex'||!busy.runs.size)throw Error('NanoGPT prompt');
           const c=chat;
           function complete(value) {

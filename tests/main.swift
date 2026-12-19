@@ -27,6 +27,22 @@ try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:stub.path)
 let file = root.appendingPathComponent("sample.txt")
 var body:Obj = ["folder":root.path,"additional":[extra.path,root.path],"system":"demo \"\nrole","prompt":"relay-test","provider":"nano","permission":"project","model":"deepseek/test:thinking"]
 do {
+    let probe:Obj = ["intent":true,"provider":"codex","model":"test","folder":"","additional":[String](),
+                     "permission":"read","system":"classify","prompt":"current message only"]
+    let run=try AgentRun(probe,storage:storage)
+    precondition(run.input == Data("current message only".utf8))
+    precondition(run.folder.lastPathComponent == "Empty" && run.extra.isEmpty)
+    for flag in ["--ignore-user-config","features.shell_tool=false","features.plugins=false","features.apps=false","features.multi_agent=false","features.hooks=false"] {
+        precondition(run.arguments.contains(flag))
+    }
+    for (field,value) in [("permission","full" as Any),("folder",root.path),("additional",[extra.path]),("computerUse",true),("provider","nano")] {
+        var invalid=probe
+        invalid[field]=value
+        precondition((try? AgentRun(invalid,storage:storage,replayPort:12345)) == nil)
+    }
+    print("PASS: isolated intent request and rejected privilege escalation")
+}
+do {
     var request=body
     request["computerUse"]=true
     request["permission"]="read"

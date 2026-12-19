@@ -25,13 +25,14 @@ function pump(){
    if(read)data.batch=first?.data.batch||uid();
    waitingRuns.delete(id);
    activeRuns.set(id,entry);
-   run.phase=action==='plain'?'Подключение к NanoGPT':'Запуск Codex';
+   run.phase=job.intent?'Определяю намерение':action==='plain'?'Подключение к NanoGPT':'Запуск Codex';
    run.lastEvent=Date.now();
    try{post(action,data);run.sent=true}
    catch{
      activeRuns.delete(id);
      const reason='Не удалось запустить задачу. Ошибка интерфейса Relay.';
-     if(job.runs)endAuto(job,reason);
+     if(job.intent)endIntent(job,reason);
+     else if(job.runs)endAuto(job,reason);
      else finish(job,'stopped',reason)
    }
  }
@@ -47,10 +48,12 @@ function routeEvent(e){
  const terminal=['error','done','cancelled'].includes(e.type);
  if(terminal)activeRuns.delete(e.id);
  try{
-   if(job.runs)receiveAuto(job,e);
+   if(job.intent)receiveIntent(job,e);
+   else if(job.runs)receiveAuto(job,e);
    else receiveDirect(job,e)
  }catch(err){
-   if(job.runs)endAuto(job,err.message||'Ошибка управления агентами');
+   if(job.intent)endIntent(job,'Не удалось определить намерение.');
+   else if(job.runs)endAuto(job,err.message||'Ошибка управления агентами');
    else finish(job,'error',err.message)
  }finally{
    if(terminal)pump()

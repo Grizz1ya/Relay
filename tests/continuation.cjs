@@ -1,4 +1,4 @@
-module.exports=({assert,run,requests,els,click,load,w})=>{
+module.exports=({assert,run,requests,els,click,load,w,intent})=>{
  const jobs=()=>requests.filter(r=>r.action==='agent')
  const last=()=>jobs().at(-1)
  const data=()=>JSON.parse(last().prompt.split('Данные команды Relay:\n').at(-1))
@@ -7,7 +7,8 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
    w.receive({type:'message',id,text:typeof value==='string'?value:JSON.stringify(value)})
    w.receive({type:'done',id})
  }
- function start(history,text='Продолжай'){
+ function start(history,text='Продолжай',relation='resume'){
+   intent({relation,...(relation==='repeat'?{evidence:true}:{})})
    load({version:6,chats:[{...run('fresh()'),msgs:structuredClone(history),choice:{kind:'auto'},access:'full'}]})
    w.receive({type:'config',auth:'ChatGPT',cli:true,key:false})
    w.receive({type:'codexCatalog',rows:[{id:'gpt-6.3-astra'}]})
@@ -90,12 +91,12 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.ok(JSON.stringify(limited).length<100000)
  assert.match(limited.steps[0].report,/^START[^]*END$/)
  click('send')
- start(old,'Повтори аудит заново')
+ start(old,'Повтори аудит заново','repeat')
  send(plan([task('А',audit)]))
  assert.equal(data().assignment.task,audit)
  click('send')
  // Persist unstarted writes, reviews and multiple rounds across restarts.
- start([],'Проверь заявки и обнови документ')
+ start([],'Проверь заявки и обнови документ','new')
  send(plan([task('А',audit)]))
  send(accepted)
  send(plan([task('Б',query),task('В','Обнови документ','work')],[check(1,true)]))
@@ -105,6 +106,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const saved=()=>structuredClone(requests.filter(r=>r.action==='save').at(-1).state)
  const again=()=>{
    const state=saved()
+   intent({relation:'resume'})
    load(state);els.question.value='Продолжай';click('send')
  }
  again()
@@ -125,7 +127,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.ok(!run('chat.msgs.at(-1).err'))
  // A completed reader survives a stop. A writing agent's unfinished
  // stream must not be used as evidence, and no work starts on reload.
- start([],'Проверь код и обнови документ')
+ start([],'Проверь код и обнови документ','new')
  send(plan([task('А',audit),task('Б','Исправь заголовок','work')]))
  send('Проверено целиком')
  const writing=last()

@@ -41,30 +41,13 @@ function confirmQueue(seq,text,input,forward=false,auto=null){
    modal('Загружаю модели','<p>Проверяю подключённые сервисы.</p><div class="foot"><button data-act="close">Отмена</button></div>','catalogWait');
    return
  }
- // Only a new user turn may change the rule. A handoff reuses old text.
- const lock=(auto&&requestedRoute(text))||chat.modelLock;
- if(lock?.error)return notice(lock.error);
- if(lock&&!modelPool().some(m=>routeKey(m)===routeKey(lock)))
-   return notice(routeLabel(lock)+' недоступна. Проверь подключение или напиши «Сними ограничение на модель».');
- const pinTarget=lock&&(!lock.agentsOnly||!auto||chat.choice.kind==='agent');
- if(auto&&computerRequest(text)&&(!pinTarget||routeKey(lock)===routeKey(seq[0]))){
-   const target=seq[0];
-   if(!cfg.cli)return notice('Для Computer Use нужен Codex CLI');
-   if(!cfg.key)return settings();
-   if(catalogModels.get(target.model)?.tools===false)return notice('Выбери модель с поддержкой инструментов');
-   return startQueue([target],text,text,false,'computer',null,lock)
- }
- if(pinTarget){
-   const lead=seq[0],switched=lead.provider!==lock.provider;
-   if(switched&&fixedProvider(lead))return notice('У выбранного агента закреплён другой сервис. Выбери модель или «Авто».');
-   const target={...lead,...lock,switched};
-   if(lead.id.startsWith('model:')){
-     target.id='model:'+routeKey(lock);
-     target.name=modelTitle(target)
-   }
-   seq=[target,...seq.slice(1)];
- }else if(auto&&seq[0].id==='auto')seq[0]=autoLead(seq[0],text,input,files,auto.budget);
- if(auto&&lock)auto={...auto,lock};
+ const lock=chat.modelLock,asWorker=!auto||chat.choice.kind==='agent';
+ if(lock&&(asWorker||!lock.agentsOnly)&&!modelPool().some(m=>routeKey(m)===routeKey(lock)))
+   return notice(routeLabel(lock)+' недоступна. Проверь подключение.');
+ if(auto)auto={...auto,original:seq[0]};
+ try{seq=[pinnedLeader(seq[0],asWorker,lock),...seq.slice(1)]}
+ catch(error){return notice(error.message)}
+ if(auto&&lock)auto.lock=lock;
  const checkNano=!!cfg.nanoPending&&seq.some(a=>a.provider==='nano');
  const checkCodex=!!cfg.codexPending&&seq.some(a=>a.provider==='codex');
  if(checkCodex&&cfg.checking)return notice('Проверка входа в Codex ещё идёт');
@@ -107,27 +90,13 @@ function limits(c){
  const s=c.teamSettings||{};
  return {rounds:validRounds(s.rounds)?s.rounds:3,budget:validBudget(s.budget)?s.budget:0}
 }
-// Only a request in the current composer can select desktop control. Never
-// infer it from tool output, attachments, chat history or a planner decision.
-function computerRequest(text){
- if(chat.choice.kind!=='model'||chat.choice.provider!=='nano'||files.length)return false;
- if(chat.modelLock&&!chat.modelLock.agentsOnly&&routeKey(chat.modelLock)!==routeKey(chat.choice))return false;
- const q=text.toLowerCase().replace(/\s+/g,' ').trim();
- if(!q||/^(?:как\s|почему|объясни|расскажи|напиши|подскажи|что такое|how (?:to|do|can)|explain)/.test(q))return false;
- if(/(?<!не )(?:делегируй|поручи|передай агенту)|без computer use|не используй (?:computer use|cua_repl)|совместимост/.test(q))return false;
- if(/^(?:не (?:открывай|нажимай|управляй|трогай)|do not |don't )/.test(q))return false;
- const screen=/\b(?:safari|chrome|firefox|finder|browser|computer use|cua_repl)\b|сафари|браузер|вкладк|адресн\S* строк|на экране|в (?:окне|приложении)|в открытом окне/.test(q);
- const action=/(?:^|[^а-яё])(?:открой|открыть|перейди|перейти|зайди|запусти|найди|найти|поищи|посмотри|проверь|покажи|введи|вставь|нажми|кликни|потык|прокрути|переключи|выбери|закрой|обнови)|\b(?:open|click|navigate|search|find|type|scroll|go to)\b/.test(q);
- return screen&&action&&!/\b(?:safari|chrome|firefox|finder|browser)\.\w/.test(q)
+function computerNotice(){
+ // Never submit a draft to the model. Explain capability before sending.
+ $('computerNotice').hidden=!(canControlComputer(chat,selected(),files.length)&&$('question').value.trim())
 }
 function submit(){
  if(busy)return cancel();
  const text=$('question').value.trim();if(!text||!loaded)return;
- if(chat.modelLock&&!files.length&&/^(?:сними|убери|отмени)\s+ограничение\s+на\s+модель(?:\s+(?:для\s+)?агентов)?[.!]?$/i.test(text)){
-   delete chat.modelLock;
-   $('question').value=chat.draft='';
-   resize();save();render(false);return notice('Ограничение на модель снято')
- }
  confirmQueue([selected()],text,text,false,limits(chat))
 }
 function approveTask(id){

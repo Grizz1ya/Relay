@@ -7,7 +7,7 @@
   Опиши задачу в чате. Relay подберёт модели, распределит работу между агентами и соберёт общий ответ.
 </p>
 <p align="center">
-  <a href="https://github.com/Grizz1ya/Relay/releases/download/v5.13.13/Relay-5.13.13-macOS-arm64.zip"><strong>Скачать Relay 5.13.13</strong></a> ·
+  <a href="https://github.com/Grizz1ya/Relay/releases/download/v5.13.14/Relay-5.13.14-macOS-arm64.zip"><strong>Скачать Relay 5.13.14</strong></a> ·
   <a href="docs/guide.md">Руководство</a> ·
   <a href="https://github.com/Grizz1ya/Relay/releases">Все версии</a>
   <br>
@@ -43,7 +43,7 @@
 <details>
 <summary><strong>Управлять Safari через NanoGPT</strong></summary>
 
-Выбери модель NanoGPT с поддержкой инструментов и опиши действие в чате без вложений. Если над сообщением появилась подсказка **Computer Use**, выбранная модель выполнит запрос напрямую через плагин Codex, без делегирования.
+Выбери модель NanoGPT с поддержкой инструментов и опиши действие в чате без вложений. После отправки руководитель определяет, просишь ли ты управлять приложением. Для прямой просьбы выбранная модель использует **Computer Use** через плагин Codex без делегирования.
 
 ![Подсказка Computer Use перед отправкой просьбы найти поле поиска в Safari](docs/images/5.13.9/computer.png)
 

@@ -16,7 +16,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
    w.receive({id,type:'message',text:JSON.stringify({action:'delegate',review:'Проверь',tasks})})
    w.receive({id,type:'done'})
  }
- const task={agent:1,task:'Исправь CSS кнопки и адаптивную вёрстку',mode:'work',provider:'codex',model:'gpt-6.3-astra'}
+ const task={agent:1,specialty:'frontend',task:'Исправь CSS кнопки и адаптивную вёрстку',mode:'work',provider:'codex',model:'gpt-6.3-astra'}
  const lead=start([editor,dev])
  assert.doesNotMatch(lead.prompt,/PRIVATE_INSTRUCTIONS/)
  const roster=JSON.parse(lead.prompt.split('Данные команды Relay:\n').at(-1)).workers
@@ -51,7 +51,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(run('chat.msgs.at(-1).a'),dev.id)
  click('send')
  start([person('А','Количественный аналитик диалогов'),person('Б','Качественный аналитик диалогов')])
- plan({agent:1,role:'Аналитик диалогов',task:'Сравни диалоги по тону и ясности ответов'})
+ plan({agent:1,specialty:'dialogue',role:'Аналитик диалогов',task:'Сравни диалоги по тону и ясности ответов'})
  assert.equal(run('chat.msgs.at(-1).a'),'Б')
  click('send')
  start([editor])

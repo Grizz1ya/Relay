@@ -1,11 +1,6 @@
-// A restart or a correction about a stopped agent can legitimately refer
-// to the same task even if the new message contains none of its vocabulary.
-function resumesTask(text){
- if(/(?:не |не надо )(?:продолж|перезапуск)|новая задача|\b(?:new task|do not resume)\b/i.test(text))return false;
- text=text.replace(/(?:не |не надо )повтори[а-яё]*/gi,'');
- return /(?:^|[^а-яё])(?:продолж(?:и|ай|им|ать)|повтори)(?:те)?(?![а-яё])|попробуй (?:снова|ещ[её] раз)|\b(?:continue|retry|resume|try again)\b/i.test(text)||
-   /перезапусти(?:ть)?(?:\s+(?:задач|агент|работ|проверк)|\s*[.!?,]*$)|(?:ты|агент) (?:остановил|прервал)ся/i.test(text)||
-   /(?:^|[^а-яё])(?:выдал|дал|открыл|включил)[аи]? (?:полный )?доступ(?=\s*$|[.!?,])/i.test(text)
+// New turns persist the leader's decision. Never reinterpret old wording.
+function continuesTurn(origin){
+ return origin.relation==='resume'||origin.relation==='repeat'||origin.relation==='followup'
 }
 
 // Before 5.13.12 a BLOCKED result interrupted the turn. Its first 500
@@ -63,8 +58,9 @@ function previousAttempt(history,provider){
    if(origin.a!=='user'){turn.push(origin);continue}
    const messages=turn.reverse().filter(m=>m.taskId===origin.taskId);
    turn=[];
+   if(origin.controlOnly)continue;
    const lead=messages.findLast(m=>!m.assignment&&!m.reviewFor);
-   if(!lead&&origin.interrupted&&resumesTask(origin.text))continue;
+   if(!lead&&origin.interrupted&&!origin.relation)continue;
    if(lead?.provider!==provider)break;
    if(origin.interrupted||lead.outcome||messages.some(m=>m.verdict)){
      const restored=restoredSteps(origin,messages);
@@ -73,7 +69,7 @@ function previousAttempt(history,provider){
        steps.unshift(...restored)
      }
    }
-   if(!resumesTask(origin.text))break
+   if(origin.relation?!continuesTurn(origin):steps.length||origin.problem==='Остановлено пользователем')break
  }
  if(!steps.length)return;
  return {request,steps}
@@ -106,7 +102,7 @@ function progressForPrompt(attempt,limit=85000){
 function sameAssignment(a,b){
  const normalize=s=>s.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
  if(normalize(a)===normalize(b))return true;
- const words=s=>new Set((s.toLowerCase().match(/[а-яёa-z0-9]{4,}/g)||[]).map(w=>w.slice(0,6)));
+ const words=s=>new Set((s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]).map(w=>w.slice(0,6)));
  const x=words(a),y=words(b);
  if(Math.min(x.size,y.size)<12)return false;
  const common=[...x].filter(w=>y.has(w)).length;
@@ -115,8 +111,7 @@ function sameAssignment(a,b){
 }
 function repeatsCompletedWork(f,tasks){
  if(!f.progress)return;
- const explicitRedo=/повтори(?:те)?(?![а-яё])|заново|перепроверь|\b(?:redo|repeat|recheck)\b/i.test(f.text);
- if(explicitRedo&&!/(?:не |без )(?:повтор|перепров|начин|дела)|do not repeat/i.test(f.text))return;
+ if(f.intent?.relation==='repeat')return;
  const repeats=assignment=>tasks.some(t=>autoText(t?.task)&&sameAssignment(assignment,t.task));
  if(f.progress.steps.some(s=>['accepted','reported'].includes(s.status)&&repeats(s.assignment)))return true;
  return f.historyRounds.some(round=>round.reports.some(r=>

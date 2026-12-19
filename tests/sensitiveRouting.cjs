@@ -1,4 +1,4 @@
-module.exports=({assert,run,requests,els,click,load,w})=>{
+module.exports=({assert,run,requests,els,click,load,w,intent})=>{
  const usual={id:'standard',tools:true,reasoning:true,context:128000,input:1,output:1,description:'Coding and analysis'}
  const marked={...usual,id:'lab/special',uncensored:true}
  const backup={...usual,id:'lab/model-abliterated:thinking'}
@@ -19,6 +19,8 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  }
  const plan=(...tasks)=>({action:'delegate',review:'Проверить два результата',tasks})
  const task={name:'Редактор',role:'Аналитик',task:'Сравнить диалоги',model:usual.id,provider:'nano'}
+ const subject='Сравни диалоги поддержки онлайн-казино'
+ const sensitive=(...args)=>{intent({sensitive:true});return start(subject,...args)}
  const lead=start()
  assert.equal(lead.provider,'codex')
  assert.match(lead.system,/sensitive/)
@@ -36,19 +38,18 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.ok(!requests.some(r=>r.action==='stop'&&r.id===stats.id))
  click('send')
 
- const subject='Сравни диалоги поддержки онлайн-казино'
  const previous=[{a:'user',taskId:'previous',text:'CODEX_ONLY'},{a:'auto',taskId:'previous',provider:'codex',text:'Ответ'}]
- const auto=start(subject,{msgs:previous})
+ const auto=sensitive({msgs:previous})
  assert.equal(auto.model,marked.id)
  assert.doesNotMatch(auto.prompt,/CODEX_ONLY/)
  click('send')
  const manual={choice:{kind:'model',provider:'codex',model:'gpt-6.3-astra'}}
- assert.equal(start(subject,manual).provider,'codex')
+ assert.equal(sensitive(manual).provider,'codex')
  send(last(),plan({...task,task:subject,provider:'codex',model:manual.choice.model}))
  assert.equal(last().model,marked.id)
  click('send')
  const fixed={id:'custom',name:'Ким',role:'Аналитик',provider:'codex',model:manual.choice.model,prompt:'ONLY_HERE'}
- start(subject,{...manual,agents:[fixed]})
+ sensitive({...manual,agents:[fixed]})
  send(last(),plan({agent:1,task:subject,sensitive:true}))
  assert.equal(last().provider,'codex')
  assert.match(last().system,/ONLY_HERE/)
@@ -64,17 +65,17 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  w.receive({type:'error',id:last().id,text:'Timeout',failure:'timeout'})
  assert.equal(last().model,'other')
  click('send')
- assert.equal(start(subject,{teamSettings:{budget:0.01}},[usual,{...marked,input:500}]).provider,'codex')
+ assert.equal(sensitive({teamSettings:{budget:0.01}},[usual,{...marked,input:500}]).provider,'codex')
  click('send')
  assert.equal(start('Посчитай количество строк в CSV казино').provider,'codex')
  click('send')
  assert.equal(start('Анализ отказов платежей по CSV').provider,'codex')
  click('send')
- start(subject,manual)
+ sensitive(manual)
  send(last(),plan({...task,task:subject,sensitive:false,provider:'codex',model:manual.choice.model}))
  assert.equal(last().provider,'codex')
  click('send')
- assert.equal(start(subject,{},[usual,{...marked,tools:false},{...backup,context:128}]).provider,'codex')
+ assert.equal(sensitive({},[usual,{...marked,tools:false},{...backup,context:128}]).provider,'codex')
  click('send')
  assert.equal(start('Прочитай файл',{},[usual,{...marked,uncensored:false,description:'Based on the uncensored model with additional filtering.'}]).provider,'codex')
  assert.ok(!run("modelPool().find(m=>m.model==='lab/special').tags.includes('uncensored')"))
