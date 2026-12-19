@@ -37,6 +37,13 @@ function selected(){
  if(c.kind==='model')return {role:'Руководитель',id:'model:'+c.provider+':'+c.model,provider:c.provider,model:c.model,name:modelTitle(c),prompt:''};
  return {...autoModel(),id:'auto',name:'Авто',role:'Руководитель',prompt:''}
 }
+// Show the route that can actually receive a manual assignment. Keep the
+// agent's saved model intact so unlocking restores the original roster.
+function chatTargets(){
+ const lock=chat.modelLock;
+ if(!lock)return chat.agents;
+ return chat.agents.filter(a=>!fixedProvider(a)||a.provider===lock.provider).map(a=>({...a,...lock}))
+}
 function choose(choice){
  if(busy)return;
  if(choice.kind==='agent'&&!byId(choice.id))return;
@@ -78,7 +85,7 @@ function renderChoices(){
  }
  let html='';
  if(matches('Авто','auto'))html=item('useAuto','',autoIcon(),'Авто',cfg.key?'Выбор по задаче. Возможны расходы NanoGPT.':'Выбрать основную модель автоматически',choice.kind==='auto');
- html+=group('Агенты чата',chat.agents.filter(a=>matches(a.name,a.role,modelTitle(a),a.model,providers[a.provider]))
+ html+=group('Агенты чата',chatTargets().filter(a=>matches(a.name,a.role,modelTitle(a),a.model,providers[a.provider]))
    .map(a=>item('choose',a.id,identity(a),a.name,a.role+' · '+modelTitle(a),choice.kind==='agent'&&choice.id===a.id)));
  for(const provider of ['codex','nano']){
    const rows=[];

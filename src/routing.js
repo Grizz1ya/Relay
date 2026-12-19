@@ -80,6 +80,48 @@ function modelPool(){
  }
  return pool
 }
+// Read explicit model restrictions only from this turn's composer, never
+// from attachments, previous messages, reports or a planner's model choice.
+function requestedRoute(text){
+ const clauses=text.replace(/```[\s\S]*?(?:```|$)/g,'')
+   .replace(/(для (?:всех )?агентов)\s*:\s*/gi,'$1 ')
+   .split(/[,;!?\n]|\.(?!\d)|:\s+(?=в качестве|для |использу|только |use |only )/i);
+ const normalize=s=>s.toLowerCase().replace(/[\s_-]+/g,' ');
+ let pool,lock;
+ for(const clause of clauses){
+   const line=clause.trim().replace(/^(?:[-*]|\d+\))\s+/,'').replace(/\*\*/g,'');
+   const scoped=line.replace(/^(?:в этом чате|до конца чата)\s+|\s+(?:в этом чате|до конца чата)$/gi,'');
+   const instruction=scoped.replace(/^(?:в качестве модел(?:и|ей)\s+)?для (?:всех )?агентов\s*[:—-]?\s*/i,'');
+   const directive=instruction.replace(/^(?:использу(?:й|йте)|выбери|назначь|use)\s+(?:для (?:всех )?агентов\s+)?/i,'');
+   const match=directive.match(/^(?:только|исключительно|only)\s+(.+)$/i);
+   if(!match)continue;
+   const name=match[1].replace(/^(?:модель|model)\s+/i,'').replace(/\s+для (?:всех )?агентов$/i,'').replace(/^[«"`]|[»"`]$/g,'').trim();
+   const service=name.match(/^(chatgpt|codex|nanogpt)(?:\s*[·:/-]\s*|\s+)/i);
+   const provider=service&&({chatgpt:'codex',codex:'codex',nanogpt:'nano'})[service[1].toLowerCase()];
+   const target=name.slice(service?.[0].length||0).trim().toLowerCase();
+   const key=normalize(target);
+   pool??=modelPool();
+   const exact=[],aliases=[];
+   for(const m of pool){
+     if(provider&&m.provider!==provider)continue;
+     const title=catalogs[m.provider].get(m.model)?.name||modelTitle(m);
+     const names=[m.model,title].map(v=>v.toLowerCase());
+     if(names.includes(target))exact.push(m);
+     else if(names.some(v=>normalize(v)===key||provider==='codex'&&normalize(v).replace(/^gpt (?=\d)/,'')===key))aliases.push(m)
+   }
+   const matches=exact.length?exact:aliases;
+   // "Используй только данные из файла" does not name a model.
+   if(!matches.length){
+     if(!provider&&!/для (?:всех )?агентов|(?:модель|model)\s|\b(?:chatgpt|nanogpt|codex)\b|\bgpt[- ]?\d/i.test(line))continue;
+     return {error:'Указанная модель недоступна. Проверь подключение и точное название в каталоге.'}
+   }
+   if(matches.length>1||lock&&routeKey(lock)!==routeKey(matches[0]))
+     return {error:'Уточни один сервис и точный ID модели. Найдено несколько вариантов.'};
+   const agentsOnly=/для (?:всех )?агентов/i.test(scoped);
+   lock={provider:matches[0].provider,model:matches[0].model,agentsOnly}
+ }
+ return lock
+}
 // The lead judges each assignment independently. Limit the local fallback to the task text.
 function sensitiveTopic(text){
  if(/без цензуры|расцензуренн|\b(?:uncensored|abliterated)\b/i.test(text))return true;

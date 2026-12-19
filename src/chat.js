@@ -108,6 +108,8 @@ function restoreSession(state){
      if(state.version!==5&&out.access==='project')out.access='ask';
    }
    delete out.rememberNano;
+   if(validModel(out.modelLock))out.modelLock={provider:out.modelLock.provider,model:out.modelLock.model,agentsOnly:out.modelLock.agentsOnly===true};
+   else delete out.modelLock;
    // Preserve the spending and round limits of older chats.
    if(out.teamSettings)out.teamSettings=limits(out);
    recoverTasks(out.msgs);
@@ -329,6 +331,7 @@ function models(){
 }
 function edit(id){
  const a=id?byId(id):agent('','',selected().provider);
+ if(!id&&chat.modelLock){a.provider=chat.modelLock.provider;a.model=chat.modelLock.model}
  if(!a)return;
  draftAgent=a;
  modal(id?'Настройки агента':'Новый агент',`
@@ -468,10 +471,15 @@ function resize(){
  $('computerNotice').hidden=!computerRequest(t.value);
  t.style.height='auto';t.style.height=t.scrollHeight+'px'
 }
-function startQueue(seq,text,input,forward=false,permission='read',auto=null){
+function startQueue(seq,text,input,forward=false,permission='read',auto=null,lock=auto?.lock||chat.modelLock){
  if(!seq.length||busy)return;
  if(!roots().length&&permission==='project')return notice('Сначала выбери папку проекта для правок');
  if(permission==='full'&&accessFor()!=='full')return notice('Выбери режим доступа заново');
+ // Commit only after the send has passed all permission and catalog checks.
+ if(lock){
+   if((forward||!lock.agentsOnly)&&seq.some(a=>routeKey(a)!==routeKey(lock)))return notice('Разрешена только '+routeLabel(lock));
+   chat.modelLock=lock
+ }
  const full=input+files.map(f=>'\n\n--- Вложение '+f.name+' ---\n'+f.text).join('');
  inspected=null;
  const taskId=uid();
@@ -719,7 +727,7 @@ document.addEventListener('click',e=>{
     pending=null;$('modal').close();storeAccess('full')
    }
    break;
-  case 'handoff':modal('Передать ответ','<p>Выбранный агент получит последнюю задачу и ответ. Проверь текст на секреты перед отправкой.</p>'+chat.agents.filter(a=>a.id!==chat.msgs.at(-1).a).map(a=>`<button class="agent" data-act="forward" data-id="${a.id}">${avatar(stamp(a))}<span>${esc(a.name)}<small>${providers[a.provider]} · ${esc(modelTitle(a))}</small></span></button>`).join(''));break;
+  case 'handoff':modal('Передать ответ','<p>Выбранный агент получит последнюю задачу и ответ. Проверь текст на секреты перед отправкой.</p>'+chatTargets().filter(a=>a.id!==chat.msgs.at(-1).a).map(a=>`<button class="agent" data-act="forward" data-id="${a.id}">${avatar(stamp(a))}<span>${esc(a.name)}<small>${providers[a.provider]} · ${esc(modelTitle(a))}</small></span></button>`).join(''));break;
   case 'forward':{
     $('modal').close();
     const source=chat.msgs.findLast(m=>m.a==='user');

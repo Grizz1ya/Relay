@@ -41,7 +41,30 @@ function confirmQueue(seq,text,input,forward=false,auto=null){
    modal('Загружаю модели','<p>Проверяю подключённые сервисы.</p><div class="foot"><button data-act="close">Отмена</button></div>','catalogWait');
    return
  }
- if(auto&&seq[0].id==='auto')seq[0]=autoLead(seq[0],text,input,files,auto.budget);
+ // Only a new user turn may change the rule. A handoff reuses old text.
+ const lock=(auto&&requestedRoute(text))||chat.modelLock;
+ if(lock?.error)return notice(lock.error);
+ if(lock&&!modelPool().some(m=>routeKey(m)===routeKey(lock)))
+   return notice(routeLabel(lock)+' недоступна. Проверь подключение или напиши «Сними ограничение на модель».');
+ const pinTarget=lock&&(!lock.agentsOnly||!auto||chat.choice.kind==='agent');
+ if(auto&&computerRequest(text)&&(!pinTarget||routeKey(lock)===routeKey(seq[0]))){
+   const target=seq[0];
+   if(!cfg.cli)return notice('Для Computer Use нужен Codex CLI');
+   if(!cfg.key)return settings();
+   if(catalogModels.get(target.model)?.tools===false)return notice('Выбери модель с поддержкой инструментов');
+   return startQueue([target],text,text,false,'computer',null,lock)
+ }
+ if(pinTarget){
+   const lead=seq[0],switched=lead.provider!==lock.provider;
+   if(switched&&fixedProvider(lead))return notice('У выбранного агента закреплён другой сервис. Выбери модель или «Авто».');
+   const target={...lead,...lock,switched};
+   if(lead.id.startsWith('model:')){
+     target.id='model:'+routeKey(lock);
+     target.name=modelTitle(target)
+   }
+   seq=[target,...seq.slice(1)];
+ }else if(auto&&seq[0].id==='auto')seq[0]=autoLead(seq[0],text,input,files,auto.budget);
+ if(auto&&lock)auto={...auto,lock};
  const checkNano=!!cfg.nanoPending&&seq.some(a=>a.provider==='nano');
  const checkCodex=!!cfg.codexPending&&seq.some(a=>a.provider==='codex');
  if(checkCodex&&cfg.checking)return notice('Проверка входа в Codex ещё идёт');
@@ -66,9 +89,10 @@ function confirmQueue(seq,text,input,forward=false,auto=null){
  if(permission==='ask'){
    pending={seq,text,input,forward,auto,permission};
    const paths=roots().length?'<div class="pathList">'+roots().map(path=>'<div>'+esc(path)+'</div>').join('')+'</div>':'<p>Чат вне проекта. Рабочие папки не выбраны.</p>';
-   const info=auto&&cfg.key?'<p>Для большой задачи модель может подключить агентов из доступных сервисов. Задача, вложения и отчёты могут передаваться между сервисами. Запросы NanoGPT могут оплачиваться отдельно.</p>':nano.length?'<p>NanoGPT может получать инструкции проекта, содержимое файлов и вывод команд.</p>':'';
+   const restriction=lock?'<p>'+(lock.agentsOnly?'Для агентов':'Для всего чата')+' разрешена только '+esc(routeLabel(lock))+'. Замены отключены.</p>':'';
+   const info=auto&&(!lock||lock.agentsOnly)&&cfg.key?'<p>Для большой задачи модель может подключить агентов из доступных сервисов. Задача, вложения и отчёты могут передаваться между сервисами. Запросы NanoGPT могут оплачиваться отдельно.</p>':nano.length?'<p>NanoGPT может получать инструкции проекта, содержимое файлов и вывод команд.</p>':'';
    modal('Разрешения на эту задачу',`<p>${seq.map(a=>esc(a.name)+' · '+providers[a.provider]).join(', ')}</p>
-   ${paths}${info}
+   ${paths}${restriction}${info}
    <p>Выбор действует для всех участников этой задачи. Подтверждать каждую команду отдельно не нужно.</p>
    <div class="foot"><button data-act="close">Отмена</button>
    <button class="subtle" data-act="approveTask" data-id="read">Только чтение</button>
@@ -87,6 +111,7 @@ function limits(c){
 // infer it from tool output, attachments, chat history or a planner decision.
 function computerRequest(text){
  if(chat.choice.kind!=='model'||chat.choice.provider!=='nano'||files.length)return false;
+ if(chat.modelLock&&!chat.modelLock.agentsOnly&&routeKey(chat.modelLock)!==routeKey(chat.choice))return false;
  const q=text.toLowerCase().replace(/\s+/g,' ').trim();
  if(!q||/^(?:как\s|почему|объясни|расскажи|напиши|подскажи|что такое|how (?:to|do|can)|explain)/.test(q))return false;
  if(/(?<!не )(?:делегируй|поручи|передай агенту)|без computer use|не используй (?:computer use|cua_repl)|совместимост/.test(q))return false;
@@ -98,13 +123,10 @@ function computerRequest(text){
 function submit(){
  if(busy)return cancel();
  const text=$('question').value.trim();if(!text||!loaded)return;
- if(computerRequest(text)){
-   const target=selected();
-   if(!cfg.cli)return notice('Для Computer Use нужен Codex CLI');
-   if(cfg.nanoPending||cfg.catalogLoading)return notice('Загружаю модели NanoGPT. Повтори отправку после загрузки.');
-   if(!cfg.key)return settings();
-   if(catalogModels.get(target.model)?.tools===false)return notice('Выбери модель с поддержкой инструментов');
-   return startQueue([target],text,text,false,'computer')
+ if(chat.modelLock&&!files.length&&/^(?:сними|убери|отмени)\s+ограничение\s+на\s+модель(?:\s+(?:для\s+)?агентов)?[.!]?$/i.test(text)){
+   delete chat.modelLock;
+   $('question').value=chat.draft='';
+   resize();save();render(false);return notice('Ограничение на модель снято')
  }
  confirmQueue([selected()],text,text,false,limits(chat))
 }
