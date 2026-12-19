@@ -31,7 +31,9 @@ function finishReview(team,run,ok){
  const worker=f.workers[task.agent-1];
  let verdict='Ждёт общей проверки',reason=d?.reason||'Руководитель проверит отчёт вместе с остальными.';
  if(d?.action==='accept')verdict=msg.partial?'Принято с оговоркой':'Принято';
- if(d?.action==='revise'){
+ if(d?.action==='revise'&&repeatsCompletedWork(f,[d])){
+   reason='Эта проверка уже выполнена. Руководитель сверит готовый отчёт при общей проверке.'
+ }else if(d?.action==='revise'){
    // Only the latest result belongs in currentReports. Preserve the previous
    // version in the agent's chat and provide it to the stateless successor.
    const next={...task,revision:task.revision+1,correction:d.task,feedback:d.reason,previousResult:report.result};

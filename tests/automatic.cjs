@@ -132,8 +132,8 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.ok(!run('chat.msgs.at(-1).internal'))
  els.question.value='Есть выгрузка, продолжай';click('send')
  assert.ok(reviewData().priorConversation.some(m=>m.text==='Нужна доступная выгрузка для сверки.'))
- assert.equal(reviewData().previousAttempt.report,'BLOCKED: выгрузка тоже недоступна')
- assert.equal(reviewData().previousAttempt.access,'read')
+ assert.equal(reviewData().previousAttempt.steps.at(-1).report,'BLOCKED: выгрузка тоже недоступна')
+ assert.equal(reviewData().previousAttempt.steps.at(-1).access,'read')
  send(last(),{action:'answer',review:'Проверено',answer:'Готово'})
  c.access='project'
  reset();send(last(),{...plan,tasks:plan.tasks.map(t=>({...t,mode:'work'}))})
