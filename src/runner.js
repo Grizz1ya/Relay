@@ -14,13 +14,13 @@ function enqueue(job,run,action,data){
  run.phase='В очереди';
  pump()
 }
-// Swift accepts one exclusive operation or up to three readers in the same batch.
+// Swift accepts one exclusive operation or up to three inspections in the same batch.
 // FIFO also prevents continuous read requests from starving a pending writer.
 function pump(){
  for(const [id,entry] of waitingRuns){
    const {job,run,action,data}=entry;
    const first=activeRuns.values().next().value;
-   const read=data.permission==='read'&&!data.computerUse;
+   const read=action==='agent'&&data.inspection===true&&!data.computerUse;
    if(first&&(!read||!first.data.batch||activeRuns.size>=3))break;
    if(read)data.batch=first?.data.batch||uid();
    waitingRuns.delete(id);

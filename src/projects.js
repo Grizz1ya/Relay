@@ -66,8 +66,8 @@ function projectForm(id,bind=false){
  <label for="pname">Название проекта</label><input id="pname" maxlength="70" value="${esc(prev?.name||'')}" placeholder="Например, Skupka">
  <div class="row rootHead"><b>Рабочие папки</b><button data-act="addRoots" class="link">${icon('plus')}Добавить папки</button></div>
  <div id="roots"></div>
- <p>Все агенты запускают Codex из основной папки. В режиме правок доступны все папки проекта. Содержимое открытых файлов и вывод команд могут попасть к провайдеру выбранной модели.</p>
- <small>${prev?'Папки изменятся во всех чатах проекта. Режимы доступа сохранятся.':bind?'Текущий чат вместе с агентами перейдёт в этот проект.':'У каждого чата свои агенты, история и разрешения.'}</small>
+ <p>Все агенты запускают Codex из основной папки. Агенты могут обращаться к сети и менять файлы за пределами проекта. Содержимое открытых файлов и вывод команд могут попасть к провайдеру выбранной модели.</p>
+ <small>${prev?'Папки изменятся во всех чатах проекта.':bind?'Текущий чат вместе с агентами перейдёт в этот проект.':'У каждого чата свои агенты и история.'}</small>
  <div class="foot">${prev?'<button class="danger" data-act="deleteProject">Удалить проект</button>':''}<button data-act="close">Отмена</button><button class="primary" data-act="saveProject">${prev?'Сохранить':'Создать проект'}</button></div>`,'projectForm');
  renderFolders();$('pname').focus()
 }
@@ -99,7 +99,7 @@ function storeProject(){
 }
 function chooseProject(){
  const p=currentProject();
- modal('Проект чата',`<p>При переносе сохраняются история, агенты и режим доступа чата. Следующий запуск Codex использует папки выбранного проекта.</p>
+ modal('Проект чата',`<p>При переносе сохраняются история и агенты чата. Следующий запуск Codex использует папки выбранного проекта.</p>
  <div class="choices">${projects.map(item=>`<button data-act="bind" data-id="${item.id}">${icon('folder')}<span>${esc(item.name)}<small>${esc(item.folders.join(' · '))}</small></span>${item===p?icon('check'):''}</button>`).join('')}</div>
  <div class="foot">${p?'<button data-act="bind" class="danger">Вне проекта</button><button data-act="editProject" data-id="'+p.id+'">Настроить</button>':''}<button data-act="createHere" class="primary">Создать проект</button></div>`)
 }

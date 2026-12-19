@@ -35,7 +35,7 @@ function restoredSteps(origin,turn){
    const assignment=planned?.assignment||m.assignment;
    steps.set(m.stepId||m,{agent:m.name,assignment,mode:planned?.mode,access:m.permission,status,
      correction:assignment!==m.assignment?m.assignment:undefined,
-     partial,verdict:m.verdict,reason:m.reason,actionsStarted:m.actionsStarted,
+     partial,blocker:m.blocker,verdict:m.verdict,reason:m.reason,actionsStarted:m.actionsStarted,
      report:failed?undefined:diagnostic||m.text})
  }
  return [...steps.values()]
@@ -122,6 +122,18 @@ function sameAssignment(a,b,allowSimilar=true){
  const common=[...x].filter(w=>y.has(w)).length;
  const threshold=Math.min(x.size,y.size)<40?0.8:0.55;
  return common>=Math.max(x.size,y.size)*threshold
+}
+// A change of agent is not a change of conditions. Compare the work and
+// the actual permission, including earlier rounds and saved continuations.
+function repeatsBlockedWork(f,t){
+ if(!autoText(t?.task))return false;
+ const access=runPermission(f,t);
+ const matches=r=>r.status==='partial'&&(r.blocker==='policy'||
+   r.access===access&&!(r.mode==='read'&&t.mode==='work'&&r.blocker==='access'))&&
+   sameAssignment(r.correction||r.task||r.assignment,t.task);
+ if(f.reports.some(matches)||f.historyRounds.some(round=>round.reports.some(matches)))return true;
+ const changed=f.intent?.changedInput||f.origin?.files?.length||f.intent?.relation==='repeat';
+ return f.progress?.steps.some(s=>s.mode&&(!changed||s.blocker==='policy')&&matches(s))
 }
 function repeatsCompletedWork(f,tasks,checks=[]){
  // An approved inspection can legitimately precede a write with the same

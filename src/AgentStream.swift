@@ -97,7 +97,7 @@ func phaseFor(_ event:Obj) -> String? {
 }
 
 
-// Only read-only processes from the same wave may share the runner.
+// Batching is a scheduling hint for inspections, independent of OS permissions.
 struct RunSlots {
     private(set) var ids=Set<String>()
     private var batch:String?

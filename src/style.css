@@ -164,7 +164,7 @@ hr{border:0;border-top:1px solid #37393f;margin:18px 0}
 @media(max-width:980px){#right{position:absolute;right:0;top:60px;bottom:0;box-shadow:-10px 8px 35px #0004;z-index:4}}
 @media(max-height:650px){#orb,#orb svg{width:78px;height:74px}.start #bottom{padding-bottom:40px}.start h1{margin-bottom:20px}h1{font-size:29px}}.hist small,.agent .ainfo>span,.agent small,#mode span,.modelLabel{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .ainfo{min-width:0;flex:1}
-#mode{min-width:0;max-width:46%}
+#mode{min-width:0;max-width:calc(100% - 92px)}
 #mode span{min-width:0}
 .modelLabel{font-size:12px;color:var(--muted);font-weight:400;max-width:48%}
 #agents{max-height:46vh;overflow:auto;flex-shrink:0}
@@ -264,28 +264,7 @@ dialog #toast{bottom:15px;width:90%;text-align:center}
 .agentRow{display:flex;align-items:center;gap:1px;border-radius:12px;padding:0 3px;margin:2px 0}
 .agentRow.favorite{background:#ffffff06}
 .agentRow .agent{min-width:0;flex:1}
-#permissions{font-size:12px;min-width:0;gap:6px;color:#c5c6cf}
-#permissions span{overflow:hidden;text-overflow:ellipsis}
-#permissions svg{height:15px;width:15px}
-#permissions svg:last-child{width:13px}
-#permissions.elevated,#permissionList [data-id="full"]{color:#ffb198}
-#permissionList{position:absolute;bottom:57px;right:45px;max-height:min(420px,50vh);overflow:auto;width:min(338px,88%);background:#292b30;padding:7px;border-radius:15px;border:1px solid #444649;box-shadow:0 12px 40px #0006;z-index:6}
-#permissionList button{width:100%;text-align:left;justify-content:space-between;font-size:13px;padding:10px 11px;gap:14px}
-#permissionList button[aria-pressed=true]{background:#ffffff08}
-#permissionList button svg{color:var(--mint)}
-#permissionList span{min-width:0;white-space:normal;line-height:1.35}
-.permTitle,.permNote{font-size:12px;color:var(--lite);padding:8px 11px}
-.permNote{border-top:1px solid #424349;margin-top:3px}
-.pathList{overflow-wrap:anywhere}
-.pathList{padding:9px 14px;background:#191b1d;border-radius:9px;max-height:22vh;overflow:auto;line-height:1.6;font-size:13px}
-.grant{background:#ffba9b;color:#34211a;font-weight:550;padding:9px 14px}
-.grant:hover{background:#ffd3bb;color:#34211a}
-.bar{container-type:inline-size}
-#mode{max-width:44%}
 #send{flex-shrink:0}
-@container(max-width:525px){#mode{max-width:38%}#permissions{padding:5px}}
-@container(max-width:390px){#mode{max-width:34%}#mode>svg:last-child{display:none}#permissions svg:first-child{display:none}}
-
 
 .taskConfirm .foot{flex-wrap:wrap}
 
@@ -375,7 +354,7 @@ summary{cursor:pointer;user-select:none;-webkit-user-select:none}
  .step.fresh .transfer{animation:passTask .55s cubic-bezier(.16,1,.3,1)}
  .step.fresh.complete .stepMark svg{stroke-dasharray:24;animation:markDone .4s ease-out}
  .step.fresh .stepRoute b,.event.fresh{animation:highlight .7s ease-out}
- #thread:not([hidden]),dialog[open],#modes:not([hidden]),#permissionList:not([hidden]){animation:showPane .2s cubic-bezier(.16,1,.3,1)}
+ #thread:not([hidden]),dialog[open],#modes:not([hidden]){animation:showPane .2s cubic-bezier(.16,1,.3,1)}
  .start #orb svg{animation:openOrbit .65s cubic-bezier(.16,1,.3,1)}
  #send{transition:background .15s,transform .12s}
  #send:active{transform:scale(.91)}

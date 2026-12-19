@@ -15,7 +15,11 @@ RELAY_BUILD_DIR="$stage" bash build.sh
 zipfile="Relay-$version-macOS-arm64.zip"
 mkdir "$stage/assets"
 (cd "$stage" && zip -Xqry "assets/$zipfile" Relay.app -x '*.DS_Store' '*/._*')
-"$sparkle/bin/generate_appcast" --account "$account" --maximum-deltas 0 \
+notes="docs/releases/$version.html"
+if [[ -f "$notes" ]]; then
+    cp "$notes" "$stage/assets/${zipfile%.zip}.html"
+fi
+"$sparkle/bin/generate_appcast" --account "$account" --maximum-deltas 0 --embed-release-notes \
     --download-url-prefix "https://github.com/Grizz1ya/Relay/releases/download/v$version/" "$stage/assets"
 cd "$stage/assets"
 "$sparkle/bin/sign_update" --account "$account" --verify appcast.xml

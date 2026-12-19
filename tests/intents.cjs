@@ -33,7 +33,7 @@ module.exports=({assert,run,requests,els,click,load,w,intent,intentCalls})=>{
  click('send')
  send('Do not continue. Explain how resume works.',{readOnly:true})
  assert.equal(run('busy.flow.resuming'),false)
- assert.equal(runs().at(-1).permission,'read')
+ assert.equal(runs().at(-1).permission,'full')
  click('send')
  send('UPD: Продалжай без повтора',{relation:'resume'})
  assert.ok(run('busy.flow.resuming'))

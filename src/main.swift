@@ -213,7 +213,7 @@ let cli = ["/opt/homebrew/bin/codex","/usr/local/bin/codex",
         case "plain","agent":
             guard !id.isEmpty else {return}
             guard !slots.ids.contains(id) else {return}
-            let batch=action=="agent" && b["permission"] as? String=="read" ? b["batch"] as? String : nil
+            let batch=action=="agent" && b["inspection"] as? Bool==true && b["computerUse"] as? Bool != true ? b["batch"] as? String : nil
             guard slots.reserve(id,readBatch:batch) else {
                 send(["id":id,"type":"error","text":"Другой процесс ещё работает."])
                 return

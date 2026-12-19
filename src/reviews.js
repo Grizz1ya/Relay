@@ -31,7 +31,9 @@ function finishReview(team,run,ok){
  const worker=f.workers[task.agent-1];
  let verdict='Ждёт общей проверки',reason=d?.reason||'Руководитель проверит отчёт вместе с остальными.';
  if(d?.action==='accept')verdict=msg.partial?'Принято с оговоркой':'Принято';
- if(d?.action==='revise'&&repeatsCompletedWork(f,[d])){
+ if(d?.action==='revise'&&repeatsBlockedWork(f,d)){
+   reason='Без изменения условий повторная проверка не нужна. Руководитель учтёт ограничение.'
+ }else if(d?.action==='revise'&&repeatsCompletedWork(f,[d])){
    reason='Эта проверка уже выполнена. Руководитель сверит готовый отчёт при общей проверке.'
  }else if(d?.action==='revise'){
    // Only the latest result belongs in currentReports. Preserve the previous

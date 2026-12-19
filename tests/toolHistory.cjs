@@ -31,7 +31,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const backup=last()
  assert.notEqual(backup.model,model)
  assert.equal(backup.provider,'nano')
- assert.equal(backup.permission,'read')
+ assert.equal(backup.permission,'full')
  assert.equal(data(backup).currentReports[0].result,'Готовый отчёт')
  assert.equal(data(backup).currentRequest.id,data(lead).currentRequest.id)
  assert.match(backup.prompt,/make check/)
@@ -48,9 +48,9 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const first=start()
  command(first);fail(first)
  const recovery=last()
- assert.equal(recovery.permission,'read')
+ assert.equal(recovery.permission,'full')
  fail(recovery)
- assert.equal(last().permission,'read')
+ assert.equal(last().permission,'full')
  assert.match(last().prompt,/make check/)
  assert.notEqual(last().model,recovery.model)
  send(last(),plan({...task,mode:'work'}))
@@ -59,19 +59,20 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  assert.equal(last().permission,'full')
  assert.equal(data(last()).recovery,undefined)
  click('send')
- // A reader switches alone, preserving its sibling. Avoid a failed model
+ // A failed analysis preserves its sibling. Avoid a failed model
  // even when the planner was using the same model as that reader.
  const shared=start()
  send(shared,plan({...task,provider:'nano',model},{...task,name:'Олег'}))
  const [reader,other]=jobs().slice(-2)
  command(reader);fail(reader)
- const retry=last()
- assert.notEqual(retry.model,reader.model)
- assert.equal(retry.prompt,reader.prompt)
- assert.equal(retry.permission,'read')
- send(retry,'Результат');send(other,'Другой результат')
+ // Even an analysis can now have external effects. Wait for the peer
+ // and pass evidence to the next leader instead of rerunning the command.
+ assert.equal(last(),other)
+ send(other,'Другой результат')
  assert.notEqual(last().model,model)
+ assert.equal(last().inspection,true)
  assert.equal(data(last()).currentReports.length,2)
+ assert.equal(data(last()).currentReports[0].actionsStarted,true)
  click('send')
  // A rejected preliminary review never cancels the other readers. The
  // replacement reviews their combined results instead of restarting them.
@@ -79,7 +80,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  const [one,two]=jobs().slice(-2)
  send(one,'Первый отчёт')
  const early=last()
- assert.equal(early.permission,'read')
+ assert.equal(early.permission,'full')
  fail(early)
  assert.equal(last(),early)
  assert.ok(!requests.some(r=>r.id===two.id&&r.action==='stop'))
@@ -92,7 +93,7 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  send(start(),plan({...task,mode:'work',provider:'nano',model}))
  const writer=last()
  command(writer);fail(writer)
- assert.equal(last().permission,'read')
+ assert.equal(last().permission,'full')
  assert.notEqual(last().model,writer.model)
  const report=data(last()).currentReports[0]
  assert.equal(report.status,'failed')

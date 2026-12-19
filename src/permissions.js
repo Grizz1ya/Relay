@@ -1,40 +1,8 @@
-const levels={
- read:['Только чтение','Агенты изучают код и запускают команды без записи.'],
- ask:['С разрешениями','Перед каждой задачей выбирай чтение или правки в проекте.'],
- project:['Правки в проекте','Агенты могут менять файлы в папках проекта без повторного запроса.'],
- full:['Полный доступ','Без песочницы Codex. Команды могут менять файлы вне проекта и обращаться к сети.']
-};
-const accessFor=(c=chat)=>Object.hasOwn(levels,c.access)?c.access:'read';
-function storeAccess(mode){
- chat.access=mode;
- save();header()
-}
-function selectAccess(value){
- if(!Object.hasOwn(levels,value)||busy||value===accessFor())return;
- if(value==='full'){
-   pending={chatId:chat.id};
-   modal('Включить полный доступ?',`<p>Все агенты этого чата, включая NanoGPT, смогут выполнять команды с правами твоего пользователя, обращаться к сети и менять файлы за пределами проекта. Это касается и задач, переданных другими агентами.</p>
-   <p>Режим сохранится после перезапуска и при смене проекта или папок. Новые ветки этого чата тоже получат полный доступ. Остановка задачи не отменяет её изменений.</p>
-   <div class="foot"><button data-act="close">Отмена</button><button class="grant" data-act="grant">Включить полный доступ</button></div>`,'fullConfirm');return
- }
- if(value==='project'&&!roots().length)return notice('Сначала привяжи чат к проекту');
- storeAccess(value)
-}
-function accessBar(){
- const value=accessFor();
- $('permissions').innerHTML=icon('shield')+'<span>'+levels[value][0]+'</span>'+icon('down');
- $('permissions').title='Права всех агентов · '+levels[value][1];
- $('permissions').classList.toggle('elevated',value==='full');
- $('permissions').disabled=!!busy;
- $('permissionList').innerHTML='<div class="permTitle">Все агенты чата · Codex CLI</div>'+Object.entries(levels).map(([v,[label,hint]])=>
- `<button data-act="permission" data-id="${v}" aria-pressed="${v===value}"><span>${label}<small>${hint}</small></span>${v===value?icon('check'):''}</button>`).join('')+'<div class="permNote">Режим сохраняется для этого чата. Любая модель может подключать агентов. Задача, файлы и отчёты могут передаваться подключённым сервисам. Запросы NanoGPT могут оплачиваться отдельно.</div>';
-}
 function waitingForCatalog(){
  return cfg.nanoPending||cfg.codexPending||cfg.key&&cfg.catalogLoading
 }
 function confirmQueue(seq,text,input,forward=false,auto=null){
  if(!seq.length||busy)return;
- if(accessFor()==='project'&&!roots().length)return notice('Привяжи папку проекта или выбери другой режим доступа');
  // Startup publishes account status and the catalogs independently.
  if(auto&&waitingForCatalog()){
    pending={chatId:chat.id,choice:chat.choice,text,input,forward,auto,draft:$('question').value};
@@ -60,29 +28,15 @@ function confirmQueue(seq,text,input,forward=false,auto=null){
  }
  if(seq.some(a=>a.provider==='nano'&&!cfg.key||a.provider==='codex'&&cfg.auth!=='ChatGPT'))return settings();
  const nano=seq.filter(a=>a.provider==='nano');
- const permission=accessFor();
  const unsupported=nano.filter(a=>catalogModels.get(a.model)?.tools===false);
  const plainAllowed=seq.length===1&&nano.length===1;
  if(!cfg.cli||(!auto&&unsupported.length)){
-   pending={seq,text,input,forward,auto,permission,plainAllowed,blocked:true};
+   pending={seq,text,input,forward,auto,plainAllowed};
    modal(!cfg.cli?'Codex CLI не найден':'Нет поддержки инструментов',`<p>${!cfg.cli?'Для работы с файлами и командами установи Codex CLI или приложение ChatGPT.':'По данным NanoGPT, эти модели не поддерживают вызовы инструментов. Выбери другую модель для работы с проектом.'}</p>
    <p>${unsupported.map(a=>esc(a.model)).join(', ')}</p>
    <div class="foot"><button data-act="close">Отмена</button>${plainAllowed?'<button class="subtle" data-act="approveTask" data-id="plain">Отправить без инструментов</button>':''}</div>`,'taskConfirm');return
  }
- if(permission==='ask'){
-   pending={seq,text,input,forward,auto,permission};
-   const paths=roots().length?'<div class="pathList">'+roots().map(path=>'<div>'+esc(path)+'</div>').join('')+'</div>':'<p>Чат вне проекта. Рабочие папки не выбраны.</p>';
-   const restriction=lock?'<p>'+(lock.agentsOnly?'Для агентов':'Для всего чата')+' разрешена только '+esc(routeLabel(lock))+'. Замены отключены.</p>':'';
-   const info=auto&&(!lock||lock.agentsOnly)&&cfg.key?'<p>Для большой задачи модель может подключить агентов из доступных сервисов. Задача, вложения и отчёты могут передаваться между сервисами. Запросы NanoGPT могут оплачиваться отдельно.</p>':nano.length?'<p>NanoGPT может получать инструкции проекта, содержимое файлов и вывод команд.</p>':'';
-   modal('Разрешения на эту задачу',`<p>${seq.map(a=>esc(a.name)+' · '+providers[a.provider]).join(', ')}</p>
-   ${paths}${restriction}${info}
-   <p>Выбор действует для всех участников этой задачи. Подтверждать каждую команду отдельно не нужно.</p>
-   <div class="foot"><button data-act="close">Отмена</button>
-   <button class="subtle" data-act="approveTask" data-id="read">Только чтение</button>
-   ${roots().length?'<button class="primary" data-act="approveTask" data-id="project">Разрешить правки</button>':''}</div>`,'taskConfirm');
-   return
- }
- startQueue(seq,text,input,forward,permission,auto)
+ startQueue(seq,text,input,forward,'full',auto)
 }
 const validRounds=n=>Number.isInteger(n)&&n>=1&&n<=6;
 const validBudget=n=>n===0||Number.isFinite(n)&&n>=0.01;
@@ -101,11 +55,8 @@ function submit(){
 }
 function approveTask(id){
  if(tab!=='taskConfirm'||!pending||!$('modal').open||busy)return;
- const {seq,text,input,forward,auto,permission,plainAllowed,blocked}=pending;
- if(permission!==accessFor())return;
- if(blocked){
-   if(id!=='plain'||!plainAllowed)return
- }else if(permission!=='ask'||!(id==='read'||id==='project'&&roots().length))return;
+ const {seq,text,input,forward,auto,plainAllowed}=pending;
+ if(id!=='plain'||!plainAllowed)return;
  pending=null;$('modal').close();startQueue(seq,text,input,forward,id,auto)
 }
 function outsideDialog(event){

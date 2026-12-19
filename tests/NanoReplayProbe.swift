@@ -293,7 +293,7 @@ final class Fixture: URLProtocol {
         Fixture.failedBody=nil
         Fixture.recoveries=0
         Fixture.statuses=[200,502,200,200]
-        let body:Obj=["provider":"nano","model":model,"permission":"read","folder":"","additional":[String](),"system":"Local test","prompt":"offline fixture"]
+        let body:Obj=["provider":"nano","model":model,"permission":"full","folder":"","additional":[String](),"system":"Local test","prompt":"offline fixture"]
         func runCLI(_ bridge:NanoReplay,_ port:UInt16) throws -> (Int32,String) {
             let run=try AgentRun(body,storage:root,replayPort:port)
             let cli=CommandLine.arguments[1]
