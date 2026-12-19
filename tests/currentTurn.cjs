@@ -100,6 +100,53 @@ module.exports=({assert,run,requests,els,click,load,w})=>{
  send(last(),{action:'delegate',review:'Теперь внеси изменения',checks:[{agent:1,pass:false,reason:'Нужны правки'}],tasks:[{agent:1,task:current,mode:'work'}]})
  assert.equal(last().permission,'full')
  click('send')
+ // A 5.13.11 worker error interrupted the whole turn. Only the final
+ // diagnostic belongs in a follow-up, never plans, raw events or cancelled work.
+ const report='BLOCKED — PostgreSQL localhost:5432, Operation not permitted. '+'x'.repeat(540)+' END_DIAGNOSTIC'
+ const accessReply='Теперь я включил полный доступ, перезапусти проверку'
+ const followup='Ты остановился после сообщения агента о недоступности тестового сервера'
+ const legacy=[
+   {a:'user',text:'Давай проверим данные',problem:'Ира · '+report.slice(0,500)},
+   {a:'auto',text:'PRIVATE_PLAN',provider:'codex',internal:true},
+   {a:'ira',text:'PRIVATE_PROGRESS\n\n'+report,provider:'nano',internal:true,assignment:'Сверить строки базы',permission:'read',name:'Ира'},
+   {a:'auto',text:'',provider:'codex',internal:true,err:'Ира · '+report.slice(0,500)}
+ ].map(m=>({...m,taskId:'limited',interrupted:true}))
+ history.push(...legacy)
+ const resume=start(accessReply)
+ assert.equal(data(resume).access,'full')
+ assert.equal(data(resume).previousAttempt?.report,report)
+ assert.equal(data(resume).previousAttempt.assignment,'Сверить строки базы')
+ assert.equal(data(resume).previousAttempt.request,'Давай проверим данные')
+ assert.doesNotMatch(resume.prompt,/PRIVATE_/)
+ assert.ok(data(resume).priorConversation.some(m=>m.text===old))
+ send(resume,plan(old,'work'))
+ assert.equal(last().permission,'full')
+ assert.equal(data(last()).assignment?.task,old)
+ click('send')
+ history.push({a:'user',text:accessReply,taskId:'again'},{a:'auto',text:'Что не удалось?',provider:'codex',taskId:'again'})
+ const again=start(followup)
+ assert.equal(data(again).previousAttempt?.report,report)
+ send(again,plan(old,'work',{requestId:'old'}))
+ assert.ok(!run('chat.agents.length'))
+ assert.equal(data(last()).currentRequest.id,data(again).currentRequest.id)
+ assert.deepEqual(data(last()).priorConversation,data(again).priorConversation)
+ assert.equal(data(last()).previousAttempt?.report,report)
+ send(last(),plan(old,'work'))
+ assert.equal(data(last()).assignment?.task,old)
+ click('send')
+ history.push({a:'user',text:followup,taskId:'retry',interrupted:true,problem:'Нет контекста'})
+ const restored=start('Продолжай')
+ assert.equal(data(restored).previousAttempt?.report,report)
+ click('send')
+ for(const job of [()=>start(),()=>start('Не продолжай прошлую работу'),()=>start('Посчитай продолжительность звонков'),()=>start('Продолжай','full',{kind:'model',provider:'nano',model:'nano'})]){
+   assert.doesNotMatch(job().prompt,/END_DIAGNOSTIC|PRIVATE_/)
+   click('send')
+ }
+ legacy[0].problem='Остановлено пользователем'
+ assert.doesNotMatch(start('Продолжай').prompt,/END_DIAGNOSTIC|PRIVATE_/)
+ click('send')
+ history.splice(2)
+ console.log('PASS: context on access change, legacy diagnostic, continuation repair, provider boundary and manual cancellation.')
  const malformed=start()
  w.receive({type:'phase',id:malformed.id,text:'Изменение файлов'})
  send(malformed,'Неверный формат')

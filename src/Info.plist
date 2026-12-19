@@ -5,8 +5,8 @@
 <key>CFBundleIdentifier</key><string>local.relay.agentdesk</string>
 <key>CFBundleName</key><string>Relay</string>
 <key>CFBundleIconFile</key><string>Relay</string>
-<key>CFBundleShortVersionString</key><string>5.13.11</string>
-<key>CFBundleVersion</key><string>81</string>
+<key>CFBundleShortVersionString</key><string>5.13.12</string>
+<key>CFBundleVersion</key><string>82</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

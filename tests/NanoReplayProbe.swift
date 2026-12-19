@@ -7,6 +7,8 @@ final class Fixture: URLProtocol {
     static var incomplete = false
     static var desktop=false
     static var desktopAttempts=0
+    static var summaries=0
+    static let checkpoint="You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task."
     static var duplicate=false
     static var rejectHistory=false
     static var rejectContinuation=false
@@ -50,8 +52,25 @@ final class Fixture: URLProtocol {
         let input=body["input"] as! [Obj]
         if Self.desktop {
             let tools=body["tools"] as! [Obj]
+            if tools.isEmpty {
+                Self.summaries+=1
+                let prompt=input.last?["content"] as? [Obj]
+                precondition(input.last?["role"] as? String=="user" && prompt?.first?["text"] as? String==Self.checkpoint)
+                let prior=String(describing:input.dropLast())
+                precondition(prior.contains("page loaded") && prior.contains("data:image/png;base64,AA=="))
+                precondition(prior.contains("cua2") && !prior.contains(Self.checkpoint) && !prior.contains("Continue the original task"))
+                let unsafe:Obj=["type":"function_call","name":"mcp__cua_repl__js","call_id":"unexpected","arguments":"{}"]
+                let summary:Obj=["type":"message","role":"assistant","content":[["type":"output_text","text":"fixture summary"]]]
+                respond(["id":"resp_summary","status":"completed","output":[Self.summaries==1 ? unsafe : summary]])
+                return
+            }
             precondition(tools.count==1 && tools[0]["name"] as? String=="mcp__cua_repl__js")
             Self.desktopAttempts+=1
+            if Self.summaries==2 {
+                precondition(input.count==1 && input.first?["content"] as? String=="fixture summary")
+                respond(["id":"resp_resumed","status":"completed","output":[["type":"function_call","name":"mcp__cua_repl__js","call_id":"after","arguments":"{}"]]])
+                return
+            }
             if Self.desktopAttempts==2 {
                 precondition(input.count==2 && input.first?["name"] as? String=="mcp__cua_repl__js")
                 precondition(input.first?["namespace"]==nil && input.last?["output"] is [Obj])
@@ -166,6 +185,7 @@ final class Fixture: URLProtocol {
         // Check the CUA adapter without granting a test model a real desktop.
         for duplicate in [false,true] {
             Fixture.desktopAttempts=0
+            Fixture.summaries=0
             Fixture.duplicate=duplicate
             let desktop=try NanoReplay(model:model,key:"fixture-only",computerUse:true,configuration:config)
             defer {desktop.stop()}
@@ -180,7 +200,8 @@ final class Fixture: URLProtocol {
                 let (data,http)=try await session.data(for:test)
                 return ((http as! HTTPURLResponse).statusCode,String(decoding:data,as:UTF8.self))
             }
-            let missing=try await submit([])
+            let prompt:Obj=["type":"message","role":"user","content":[["type":"input_text","text":Fixture.checkpoint]]]
+            let missing=try await submit([],[prompt])
             precondition(missing.0==400 && missing.1.contains("Computer Use"))
             let tools:[Obj]=[["name":"exec_command"],["name":"mcp__cua_repl","type":"namespace","tools":[["type":"function","name":"js"]]]]
             let call=try await submit(tools)
@@ -199,6 +220,20 @@ final class Fixture: URLProtocol {
             precondition(Fixture.desktopAttempts==4 && !desktop.rejectedToolHistory)
             precondition(blocked.0==400 && !blocked.1.contains("exec_command"))
             print("PASS: direct Computer Use only, namespace mapping, replay and blocked shell.")
+            let result:Obj=["type":"function_call_output","call_id":"cua2","output":"ok"]
+            let unmatched=try await submit([],[prompt])
+            precondition(unmatched.0==400 && Fixture.summaries==0)
+            let lost=try await submit([],[result])
+            precondition(lost.0==400 && Fixture.summaries==0)
+            let unsafe=try await submit([],[result,prompt])
+            guard Fixture.summaries==1,unsafe.0==400,!unsafe.1.contains("unexpected") else {
+                print("FAIL: expected a tool-free checkpoint with blocked action, got",unsafe);exit(1)
+            }
+            let summary=try await submit([],[result,prompt])
+            precondition(summary.0==200 && summary.1.contains("fixture summary"))
+            let resumed=try await submit(tools,[["role":"user","content":"fixture summary"]])
+            precondition(resumed.0==200 && resumed.1.contains("after") && resumed.1.contains("mcp__cua_repl"))
+            print("PASS: tool-free checkpoint preserves transcript and screenshots, blocks actions, resumes Computer Use with fresh context.")
         }
         var request=URLRequest(url:URL(string:"http://127.0.0.1:\(secondPort)/v1/responses")!)
         request.httpMethod="POST"
