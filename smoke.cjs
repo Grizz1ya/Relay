@@ -617,11 +617,25 @@ console.log('PASS: startup failure releases UI without a retry.')
  assert.equal(todo().length,before+6)
  assert.equal(run('chat.msgs.at(-1).err'),undefined)
  for(const bad of [{...plan,tasks:[assign(3,'excluded')]},{...plan,tasks:[assign(1,'write','work')]},{...plan,tasks:[assign(1,'upgrade','full')]},accept,{...plan,tasks:[assign(1,'a'),assign(1,'b')]},{action:'blocked',review:''}]){
-  const lead=start(),n=todo().length;send(lead,bad);idle()
-  assert.equal(todo().length,n);assert.ok(run('chat.msgs.at(-1).err'))
+  const lead=start(),n=todo().length;send(lead,bad)
+  if(bad.tasks?.[0]?.mode==='work'){
+    assert.equal(todo().length,n)
+    assert.match(run('chat.msgs.at(-1).text'),/чтение/)
+  }else{
+    assert.equal(todo().length,n+1)
+    assert.equal(todo().at(-1).model,lead.model)
+    assert.equal(todo().at(-1).permission,'read')
+    send(todo().at(-1),bad)
+    assert.equal(todo().length,n+1)
+  }
+  idle()
+  assert.ok(!run('chat.msgs.some(m=>m.assignment||m.err||m.interrupted)'))
  }
  send(start(1),plan);const pair=todo().slice(-2);pair.forEach(j=>send(j,'check'))
- const n=todo().length;send(todo().at(-1),fix);idle();assert.equal(todo().length,n)
+ const n=todo().length;send(todo().at(-1),fix)
+ assert.equal(todo().at(-1).model,'fixture-Lead')
+ send(todo().at(-1),fix);idle();assert.equal(todo().length,n+1)
+ assert.equal(run('chat.msgs.at(-1).outcome'),'partial')
  send(start(),plan);const active=todo().slice(-2)
  click('send');idle()
  for(const job of active){
@@ -652,8 +666,13 @@ console.log('PASS: startup failure releases UI without a retry.')
  for(const invalid of [{...fix,tasks:[assign(2,'wrong recipient')]},{...fix,checks:fix.checks.slice(0,1)},{...accept,checks:fix.checks}]){
   send(start(),plan);todo().slice(-2).forEach(j=>send(j,'report'))
   const steps=todo().length
+  send(todo().at(-1),invalid)
+  assert.equal(todo().at(-1).model,'fixture-Lead')
+  assert.equal(run('chat.msgs.filter(m=>m.verdict).length'),0)
   send(todo().at(-1),invalid);idle()
-  assert.equal(todo().length,steps);assert.ok(run('chat.msgs.at(-1).err'))
+  assert.equal(todo().length,steps+1)
+  assert.ok(!run('chat.msgs.some(m=>m.err||m.interrupted)'))
+  assert.equal(run('chat.msgs.at(-1).outcome'),'partial')
  }
  const begin=todo().length
  send(start(6),plan)
@@ -744,3 +763,5 @@ require('./tests/toolHistory.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/branch.cjs')({assert,run,requests,els,click,load,w})
 require('./tests/modelLock.cjs')({assert,run,requests,els,click,load,w,intent})
 require('./tests/continuation.cjs')({assert,run,requests,els,click,load,w,intent})
+
+require('./tests/reviewRecovery.cjs')({assert,run,requests,els,click,load,w,intent})

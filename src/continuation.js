@@ -45,7 +45,7 @@ function excerpt(text,limit){
  if(!autoText(text)||text.length<=limit)return text;
  if(limit<8)return '…';
  const tail=Math.floor(limit/4);
- return text.slice(0,limit-tail)+'\n…\n'+text.slice(-tail)
+ return text.slice(0,limit-tail-3)+'\n…\n'+text.slice(-tail)
 }
 
 // Read only contiguous continuations for the same leader service. Rebuild
