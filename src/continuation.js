@@ -52,7 +52,7 @@ function excerpt(text,limit){
 // from the original messages, without recursively storing copies of reports.
 function previousAttempt(history,provider){
  const steps=[];
- let request,turn=[];
+ let request,turn=[],actionsStarted=false;
  for(let i=history.length-1;i>=0;i--){
    const origin=history[i];
    if(origin.a!=='user'){turn.push(origin);continue}
@@ -64,15 +64,22 @@ function previousAttempt(history,provider){
    if(lead?.provider!==provider)break;
    if(origin.interrupted||lead.outcome||messages.some(m=>m.verdict)){
      const restored=restoredSteps(origin,messages);
-     if(restored.length){
+     // A final status message can follow the actual tool call. Inspect all
+     // leader messages in this turn, without replaying unfinished output.
+     const unfinished=origin.interrupted||lead.outcome==='blocked'||lead.outcome==='partial';
+     const pendingActions=unfinished&&messages.some(m=>
+       !m.assignment&&!m.reviewFor&&m.provider===provider&&m.actionsStarted);
+     const interruptedPlan=origin.interrupted&&origin.relation&&lead.internal;
+     if(restored.length||pendingActions||interruptedPlan){
+       if(pendingActions)actionsStarted=true;
        request=origin.text;
        steps.unshift(...restored)
      }
    }
    if(origin.relation?!continuesTurn(origin):steps.length||origin.problem==='Остановлено пользователем')break
  }
- if(!steps.length)return;
- return {request,steps}
+ if(!steps.length&&!autoText(request))return;
+ return {request,steps,actionsStarted:actionsStarted||undefined}
 }
 
 // Budget the model's copy only. Duplicate checks always see the full tasks.
@@ -85,7 +92,7 @@ function progressForPrompt(attempt,limit=85000){
    reason:excerpt(step.reason,Math.floor(budget/10)),
    correction:excerpt(step.correction,Math.floor(budget/10)),
    report:undefined}));
- const summary={request:excerpt(attempt.request,budget),steps};
+ const summary={...attempt,request:excerpt(attempt.request,budget),steps};
  let remaining=limit-JSON.stringify(summary).length;
  const indices=steps.map((s,i)=>i).filter(i=>attempt.steps[i].report);
  indices.sort((a,b)=>attempt.steps[a].report.length-attempt.steps[b].report.length);
@@ -99,9 +106,16 @@ function progressForPrompt(attempt,limit=85000){
 
 // Check the work itself, not the assignee. Reordered long audit briefs
 // often differ in wording, while short task names need an exact match.
-function sameAssignment(a,b){
+function sameAssignment(a,b,allowSimilar=true){
  const normalize=s=>s.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
  if(normalize(a)===normalize(b))return true;
+ if(!allowSimilar)return false;
+ // Short filenames drop out of the word overlap below. Distinct paths
+ // should not turn two otherwise identical briefs into a duplicate.
+ const files=s=>new Set((s.toLowerCase().match(/[\p{L}\p{N}_./-]+/gu)||[])
+   .map(token=>token.replace(/\.$/,'')).filter(token=>token.length>1&&token.includes('.')));
+ const left=files(a),right=files(b);
+ if(left.size&&right.size&&![...left].some(file=>right.has(file)))return false;
  const words=s=>new Set((s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]).map(w=>w.slice(0,6)));
  const x=words(a),y=words(b);
  if(Math.min(x.size,y.size)<12)return false;
@@ -109,11 +123,17 @@ function sameAssignment(a,b){
  const threshold=Math.min(x.size,y.size)<40?0.8:0.55;
  return common>=Math.max(x.size,y.size)*threshold
 }
-function repeatsCompletedWork(f,tasks){
- if(!f.progress)return;
- if(f.intent?.relation==='repeat')return;
- const repeats=assignment=>tasks.some(t=>autoText(t?.task)&&sameAssignment(assignment,t.task));
- if(f.progress.steps.some(s=>['accepted','reported'].includes(s.status)&&repeats(s.assignment)))return true;
- return f.historyRounds.some(round=>round.reports.some(r=>
-   round.checks.some(c=>c.agent===r.agent&&c.pass)&&repeats(r.task)))
+function repeatsCompletedWork(f,tasks,checks=[]){
+ // An approved inspection can legitimately precede a write with the same
+ // title. A different worker alone is not a new task.
+ const repeats=(assignment,mode,allowSimilar)=>tasks.some(t=>autoText(t?.task)&&
+   !(mode==='read'&&t.mode==='work')&&sameAssignment(assignment,t.task,allowSimilar));
+ // In a live plan, templated assignments often differ only by a target.
+ // Reserve approximate matching for reconstructing old assignments.
+ const approved=(reports,verdicts)=>reports.some(r=>
+   verdicts.some(c=>c.agent===r.agent&&c.pass)&&repeats(r.task,r.mode,false));
+ if(approved(f.reports,checks)||f.historyRounds.some(r=>approved(r.reports,r.checks)))return true;
+ // An explicit redo concerns work from previous turns only.
+ return f.intent?.relation!=='repeat'&&f.progress?.steps.some(s=>
+   ['accepted','reported'].includes(s.status)&&repeats(s.assignment,s.mode,true))
 }

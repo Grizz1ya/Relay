@@ -232,8 +232,11 @@ function replyMessage(m,i){
  const streaming=m===busy?.msg?'liveText':m.pending&&m.assignment?'reportText':'';
  const text=m.internal&&m.pending&&!m.assignment?'':m.text;
  const copy=text?copyButton(i):'';
+ const local=m.controlOnly&&!m.modelQuestion;
+ const author=local?autoIcon()+'Relay':identity(m)+esc(m.name);
+ const label=local?'Служебное сообщение':m.a.startsWith('model:')?providers[m.provider]:m.assignment?routeLabel(m):modelTitle(m);
  const handoff=!inspected&&!busy&&!m.err&&!m.interrupted&&i===chat.msgs.length-1&&chatTargets().some(a=>a.id!==m.a);
- return `<div class="msg" id="reply-${i}"><div class="msghead">${identity(m)}${esc(m.name)}<span class="modelLabel">${esc(m.a.startsWith('model:')?providers[m.provider]:m.assignment?routeLabel(m):modelTitle(m))}</span><span class="replyActions">${branchButton(m,i)}${copy}</span></div>
+ return `<div class="msg" id="reply-${i}"><div class="msghead">${author}<span class="modelLabel">${esc(label)}</span><span class="replyActions">${branchButton(m,i)}${copy}</span></div>
  ${m.stage?'<div class="autoStage">'+esc(m.stage)+'</div>':''}
  ${m.assignment?'<div class="autoWork">'+esc(m.assignment)+(m.choiceReason?'<small>'+esc(m.choiceReason)+'</small>':'')+'</div>':''}
  <div class="content"${streaming?' id="'+streaming+'"':''}>${text?format(text,m):m.pending?'<span class="dot busy"></span>':''}</div>

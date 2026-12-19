@@ -765,3 +765,5 @@ require('./tests/modelLock.cjs')({assert,run,requests,els,click,load,w,intent})
 require('./tests/continuation.cjs')({assert,run,requests,els,click,load,w,intent})
 
 require('./tests/reviewRecovery.cjs')({assert,run,requests,els,click,load,w,intent})
+require('./tests/resumeIntent.cjs')({assert,run,requests,els,click,load,w,intent,intentCalls})
+require('./tests/workflowAudit.cjs')({assert,run,requests,els,click,load,w,intent,intentCalls})
