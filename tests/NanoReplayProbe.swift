@@ -6,7 +6,10 @@ final class Fixture: URLProtocol {
     static var requests = 0
     static var incomplete = false
     static var desktop=false
+    static var desktopAttempts=0
+    static var duplicate=false
     static var rejectHistory=false
+    static var rejectContinuation=false
     static var statuses=[Int]()
     static var failedBody:Data?
     static var recoveries=0
@@ -48,12 +51,26 @@ final class Fixture: URLProtocol {
         if Self.desktop {
             let tools=body["tools"] as! [Obj]
             precondition(tools.count==1 && tools[0]["name"] as? String=="mcp__cua_repl__js")
-            if !input.isEmpty {
+            Self.desktopAttempts+=1
+            if Self.desktopAttempts==2 {
                 precondition(input.count==2 && input.first?["name"] as? String=="mcp__cua_repl__js")
-                precondition(input.first?["namespace"]==nil && input.last?["output"] as? String=="ok")
+                precondition(input.first?["namespace"]==nil && input.last?["output"] is [Obj])
+                let http=HTTPURLResponse(url:request.url!,statusCode:422,httpVersion:nil,headerFields:nil)!
+                client!.urlProtocol(self,didReceive:http,cacheStoragePolicy:.notAllowed)
+                client!.urlProtocol(self,didLoad:Data(#"{"code":"missing_tool_call_reasoning"}"#.utf8))
+                client!.urlProtocolDidFinishLoading(self)
+                return
             }
-            let tool=input.isEmpty ? "mcp__cua_repl__js":"exec_command"
-            let call:Obj=["type":"function_call","name":tool,"call_id":"cua1","arguments":"{}"]
+            if Self.desktopAttempts>2 {
+                let parts=input.compactMap{$0["content"] as? [Obj]}.flatMap{$0}
+                precondition(parts.contains{$0["image_url"] as? String=="data:image/png;base64,AA=="})
+                precondition(String(describing:input).contains("page loaded"))
+                precondition(!input.contains{$0["call_id"] != nil})
+            }
+            let tool=Self.desktopAttempts==4 ? "exec_command" : "mcp__cua_repl__js"
+            let id=Self.desktopAttempts==1 ? "cua1" : "cua2"
+            let args=id=="cua1" ? "{}" : Self.duplicate ? "{ }" : #"{"code":"read page"}"#
+            let call:Obj=["type":"function_call","name":tool,"call_id":id,"arguments":args]
             respond(["id":"resp_computer","status":"completed","output":[call]])
             return
         }
@@ -81,14 +98,27 @@ final class Fixture: URLProtocol {
         let n=Self.requests
         let results=input.filter{($0["type"] as? String)=="function_call_output"}
         let expected=[0,2,3][n]
-        precondition(results.count==expected)
-        for i in 0..<expected {
-            let j=input.firstIndex{$0["call_id"] as? String=="call_\(i)"}!
-            precondition(NSArray(array:Array(input[(j-1)...j])).isEqual(to:Self.output(i)))
-            let result=results.first{$0["call_id"] as? String=="call_\(i)"}
-            precondition(String(describing:result?["output"]).contains("relay-fixture-\(i)"))
+        let continuation=Self.rejectHistory && n>0 && results.isEmpty
+        if continuation {
+            precondition(!input.contains{["reasoning","function_call"].contains($0["type"] as? String ?? "")})
+            let records=input.filter{$0["role"] as? String=="assistant"}
+            let text=String(describing:records)
+            precondition(!text.contains("opaque-") && !text.contains("private fixture detail"))
+            precondition(String(describing:input).contains("offline fixture"))
+            for i in 0..<expected {
+                precondition(text.contains("call_\(i)") && text.contains("exec_command"))
+                precondition(text.components(separatedBy:"relay-fixture-\(i)").count>=3,"lost command or result")
+            }
+        } else {
+            precondition(results.count==expected)
+            for i in 0..<expected {
+                let j=input.firstIndex{$0["call_id"] as? String=="call_\(i)"}!
+                precondition(NSArray(array:Array(input[(j-1)...j])).isEqual(to:Self.output(i)))
+                let result=results.first{$0["call_id"] as? String=="call_\(i)"}
+                precondition(String(describing:result?["output"]).contains("relay-fixture-\(i)"))
+            }
         }
-        if Self.rejectHistory && n==1 {
+        if Self.rejectHistory && n==1 && (!continuation || Self.rejectContinuation) {
             let http=HTTPURLResponse(url:request.url!,statusCode:400,httpVersion:nil,headerFields:["Content-Type":"application/json"])!
             client!.urlProtocol(self,didReceive:http,cacheStoragePolicy:.notAllowed)
             client!.urlProtocol(self,didLoad:Data(#"{"error":{"code":"missing_tool_call_reasoning","message":"private fixture detail"}}"#.utf8))
@@ -134,7 +164,9 @@ final class Fixture: URLProtocol {
         let session=URLSession(configuration:.ephemeral)
         defer {session.invalidateAndCancel()}
         // Check the CUA adapter without granting a test model a real desktop.
-        do {
+        for duplicate in [false,true] {
+            Fixture.desktopAttempts=0
+            Fixture.duplicate=duplicate
             let desktop=try NanoReplay(model:model,key:"fixture-only",computerUse:true,configuration:config)
             defer {desktop.stop()}
             let desktopPort=try await desktop.start()
@@ -153,7 +185,18 @@ final class Fixture: URLProtocol {
             let tools:[Obj]=[["name":"exec_command"],["name":"mcp__cua_repl","type":"namespace","tools":[["type":"function","name":"js"]]]]
             let call=try await submit(tools)
             precondition(call.0==200 && call.1.contains("mcp__cua_repl") && !call.1.contains("mcp__cua_repl__js"))
-            let blocked=try await submit(tools,[["type":"function_call_output","call_id":"cua1","output":"ok"]])
+            let parts:[Obj]=[["type":"input_text","text":"page loaded"],["type":"input_image","image_url":"data:image/png;base64,AA=="]]
+            let recovered=try await submit(tools,[["type":"function_call_output","call_id":"cua1","output":parts]])
+            if duplicate {
+                guard recovered.0==400,desktop.rejectedToolHistory,!recovered.1.contains("cua2") else {
+                    print("FAIL: recovery sent duplicate action with new ID");exit(1)
+                }
+                print("PASS: blocked repeat action with a new call ID during recovery.")
+                continue
+            }
+            precondition(recovered.0==200 && recovered.1.contains("cua2") && !recovered.1.contains("cua1"))
+            let blocked=try await submit(tools,[["type":"function_call_output","call_id":"cua1","output":parts],["type":"function_call_output","call_id":"cua2","output":"ok"]])
+            precondition(Fixture.desktopAttempts==4 && !desktop.rejectedToolHistory)
             precondition(blocked.0==400 && !blocked.1.contains("exec_command"))
             print("PASS: direct Computer Use only, namespace mapping, replay and blocked shell.")
         }
@@ -238,18 +281,24 @@ final class Fixture: URLProtocol {
         print("PASS: real CLI, HTTP 502 after tools, byte-identical retry, three local tool calls in two rounds, complete stateless replay, no duplicate execution or provider credentials in CLI.")
         // Reject the next request after two real local printf calls, despite
         // the complete output being replayed. Never rerun either tool.
-        let failed=try NanoReplay(model:model,key:"fixture-only",configuration:config)
-        defer {failed.stop()}
-        let failedPort=try await failed.start()
-        Fixture.requests=0
         Fixture.rejectHistory=true
-        let before=Fixture.attempts
-        let (failedStatus,failedResult)=try runCLI(failed,failedPort)
-        let events=failedResult.split(separator:"\n").compactMap {try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? Obj}
-        let completed=events.filter {($0["type"] as? String)=="item.completed" && (($0["item"] as? Obj)?["type"] as? String)=="command_execution"}
-        precondition(failedStatus != 0 && completed.count==2 && Fixture.attempts==before+2)
-        precondition(!failedResult.contains("private fixture detail") && !failedResult.contains("opaque-"))
-        precondition(failed.rejectedToolHistory && !bridge.rejectedToolHistory)
-        print("PASS: missing_tool_call_reasoning after two calls, per-run failure, no duplicate execution.")
+        for rejectAgain in [false,true] {
+            let run=try NanoReplay(model:model,key:"fixture-only",configuration:config)
+            defer {run.stop()}
+            let port=try await run.start()
+            Fixture.requests=0
+            Fixture.rejectContinuation=rejectAgain
+            let before=Fixture.attempts
+            let (status,result)=try runCLI(run,port)
+            let events=result.split(separator:"\n").compactMap {try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? Obj}
+            let completed=events.filter {($0["type"] as? String)=="item.completed" && (($0["item"] as? Obj)?["type"] as? String)=="command_execution"}
+            guard (status==0) == !rejectAgain, result.contains("fixture done") == !rejectAgain else {
+                print("FAIL: same-run continuation, rejectAgain=\(rejectAgain), HTTP attempts=\(Fixture.attempts-before), commands=\(completed.count)");exit(1)
+            }
+            precondition(completed.count==(rejectAgain ? 2 : 3) && Fixture.attempts-before==(rejectAgain ? 3 : 4))
+            precondition(!result.contains("private fixture detail") && !result.contains("opaque-"))
+            precondition(run.rejectedToolHistory==rejectAgain && !bridge.rejectedToolHistory)
+        }
+        print("PASS: missing_tool_call_reasoning after two calls, same-run continuation, bounded failure, no duplicate execution.")
     }
 }
